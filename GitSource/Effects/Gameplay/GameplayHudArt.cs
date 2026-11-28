@@ -52,15 +52,28 @@ internal static class GameplayHudArt
         return area.width > 1 && area.height > 1 && Viewport(camera).Overlaps(area);
     }
 
-    internal static void Marker(Vector2 center, float size, bool pulse, bool complete)
+    internal static void Marker(Vector2 center, float size, bool pulse, GameplayProgress.ActionStatus status)
     {
         Color amber = new Color(1f, .81f, .26f);
         Color cyan = new Color(.25f, 1f, .96f);
+        Color ink = new Color(.025f, .018f, .045f);
         float phase = .5f - .5f * Mathf.Cos(Time.unscaledTime * (2f * Mathf.PI / 1.6f));
+        bool followUp = status == GameplayProgress.ActionStatus.FollowUp;
+        var violet = new Color(.85f, .65f, 1f);
+        Color accent = followUp ? Color.Lerp(violet, Color.white, phase) : pulse ? Color.Lerp(cyan, amber, phase) : cyan;
+        float edge = Mathf.Max(2f, Mathf.Round(size * .11f));
         Rect box = new Rect(center.x - size / 2f, center.y - size / 2f, size, size);
-        Draw("target", box, new Color(.025f, .018f, .045f), new Color(.025f, .018f, .045f));
-        box = new Rect(box.x + size * .12f, box.y + size * .12f, size * .76f, size * .76f);
-        Draw(complete ? "check" : "target", box, pulse ? Color.Lerp(cyan, amber, phase) : cyan, Color.black);
+        Color saved = GUI.color;
+        try
+        {
+            GUI.color = ink;
+            GUI.DrawTexture(new Rect(box.x - edge, box.y - edge, size + edge * 2f, size + edge * 2f), Texture2D.whiteTexture);
+            GUI.color = accent;
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            var face = new Rect(box.x + edge, box.y + edge, size - edge * 2f, size - edge * 2f);
+            Draw(followUp ? "followup" : status == GameplayProgress.ActionStatus.Covered ? "check" : "target", face, accent, ink);
+        }
+        finally { GUI.color = saved; }
     }
 
     internal static void Action(string verb, Rect box, GameplayProgress.ActionStatus? status)
@@ -78,6 +91,10 @@ internal static class GameplayHudArt
             case GameplayProgress.ActionStatus.Covered:
                 accent = new Color(.52f, 1f, .73f);
                 state = "check";
+                break;
+            case GameplayProgress.ActionStatus.FollowUp:
+                accent = new Color(.85f, .65f, 1f);
+                state = "followup";
                 break;
         }
         float edge = Mathf.Max(2f, Mathf.Round(box.height * .045f));
@@ -129,7 +146,7 @@ internal static class GameplayHudArt
     private static Texture2D Texture(string key)
     {
         if (key != "look" && key != "talk" && key != "use" && key != "item" &&
-            key != "scroll" && key != "target" && key != "check" && key != "replay" && key != "pending")
+            key != "scroll" && key != "target" && key != "check" && key != "replay" && key != "pending" && key != "followup")
             key = "use";
         Texture2D texture;
         if (Icons.TryGetValue(key, out texture) && texture != null)
@@ -160,6 +177,9 @@ internal static class GameplayHudArt
                 break;
             case "pending":
                 glyph = new[] { "...#...", "..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#..", "...#..." };
+                break;
+            case "followup":
+                glyph = new[] { "..###..", "..###..", "...#...", "...#...", ".......", "..###..", "..###.." };
                 break;
             default:
                 glyph = new[] { "..##...", "..##...", "..####.", "#.###.#", "##....#", ".#...#.", "..###.." };

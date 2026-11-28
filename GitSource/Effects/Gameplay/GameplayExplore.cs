@@ -14,6 +14,8 @@ public static class GameplayExplore
     private static bool visitedLoaded;
     private static float nextGoal;
     private static MethodInfo toBool;
+    private static readonly Dictionary<string, bool?> Flags = new Dictionary<string, bool?>(StringComparer.Ordinal);
+    private static int flagFrame = -1;
     internal static string Objective { get; private set; }
 
     internal static IEnumerable Items(object menu)
@@ -115,6 +117,47 @@ public static class GameplayExplore
         return (root != null ? root.name : "") + "/" + identity;
     }
 
+    internal static bool IsApartmentWriter(Component tag)
+    {
+        if (!string.Equals(tag.name, "lappy", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(tag.name, "Sunset_lappy", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(tag.name, "obj_Sunset_lappy", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var root = GameAccess.Get<GameObject>(GameAccess.Scene, "_setRoot");
+        string set = Convert.ToString(GameAccess.Call(GameAccess.Type("Memory"), "Get", "currentSet", ""));
+        return string.Equals(set, "SunsetApartment", StringComparison.OrdinalIgnoreCase) ||
+            root != null && string.Equals(root.name, "SunsetApartment", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool? StoryFlag(string key)
+    {
+        if (flagFrame != Time.frameCount)
+        {
+            Flags.Clear();
+            flagFrame = Time.frameCount;
+        }
+        bool? result;
+        if (Flags.TryGetValue(key, out result))
+            return result;
+        var value = GameAccess.Call(GameAccess.Type("Memory"), "Get", key, false);
+        if (value is bool)
+            result = (bool)value;
+        else if (value != null)
+        {
+            if (toBool == null)
+                foreach (MethodInfo method in value.GetType().GetMethods(BindingFlags.Public | BindingFlags.Static))
+                    if (method.Name == "op_Implicit" && method.ReturnType == typeof(bool))
+                    {
+                        toBool = method;
+                        break;
+                    }
+            if (toBool != null && toBool.DeclaringType.IsInstanceOfType(value))
+                result = (bool)toBool.Invoke(null, new[] { value });
+        }
+        Flags[key] = result;
+        return result;
+    }
+
     public static void CompleteSet(string set)
     {
         if (!GameplayHooks.Enabled(GameplayHooks.Option.Visited) || string.IsNullOrWhiteSpace(set))
@@ -209,28 +252,16 @@ public static class GameplayExplore
     {
         Objective = null;
         Type markerType = GameAccess.Type("MapMarker");
-        Type scriptValue = GameAccess.Type("ScriptValue");
-        if (markerType == null || scriptValue == null)
-            return;
-        if (toBool == null)
-            foreach (MethodInfo method in scriptValue.GetMethods(BindingFlags.Public | BindingFlags.Static))
-                if (method.Name == "op_Implicit" && method.ReturnType == typeof(bool))
-                {
-                    toBool = method;
-                    break;
-                }
-        if (toBool == null)
+        if (markerType == null)
             return;
         var names = new List<string>();
-        var memory = GameAccess.Type("Memory");
         foreach (var marker in Resources.FindObjectsOfTypeAll(markerType))
         {
             var set = GameAccess.Get<GameObject>(marker, "set");
             string label = GameplayHooks.Plain(GameAccess.Get<string>(marker, "displayName"));
             if (set == null || label.Length == 0 || names.Contains(label))
                 continue;
-            object state = GameAccess.Call(memory, "Get", "$" + set.name + "_goal", false);
-            if (state != null && Equals(toBool.Invoke(null, new[] { state }), true))
+            if (StoryFlag("$" + set.name + "_goal") == true)
                 names.Add(label);
         }
         if (names.Count > 0)

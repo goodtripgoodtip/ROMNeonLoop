@@ -13,7 +13,7 @@ public static class GameplayHooks
     internal enum Option
     {
         SeenSkip, InstantText, History, TaxiRetry = 4, Hotspots, Backups, TunnelExits,
-        Pointer, Objective, SingleClick, LargeChoices, ContinuePreview, GlyphLabels,
+        Pointer, Objective, SingleClick, ContinuePreview = 12, GlyphLabels,
         Verbs, Visited, SaveFeedback, Examined, Monitor, Inventory, Startup, OriginalPixelFont = 22
     }
 
@@ -44,7 +44,10 @@ public static class GameplayHooks
     private static object retryWriter;
     private static bool retryKey;
     private static bool hotspotKey;
-    internal static bool ShowHotspots { get; private set; }
+    private static readonly string HotspotStatePath = string.IsNullOrEmpty(Data) ? null :
+        Path.Combine(Data, "HotspotVisibility.txt");
+    private static bool showHotspots = LoadHotspotVisibility();
+    internal static bool ShowHotspots { get { return showHotspots; } }
     internal static object Dialog { get { return dialogue; } }
     internal static bool TaxiReady
     {
@@ -118,9 +121,7 @@ public static class GameplayHooks
         bool f8 = focused && hotspotSignal < 0 && (GetAsyncKeyState(0x77) & 0x8000) != 0;
         if (focused && (hotspotSignal > 0 || f8 && !hotspotKey) &&
             (Enabled(Option.Hotspots) || Enabled(Option.Examined)))
-            ShowHotspots = !ShowHotspots;
-        if (!Enabled(Option.Hotspots) && !Enabled(Option.Examined))
-            ShowHotspots = false;
+            ToggleHotspotVisibility();
         hotspotKey = f8;
         bool f7 = focused && (GetAsyncKeyState(0x76) & 0x8000) != 0;
         if (f7 && !retryKey && TaxiReady)
@@ -128,10 +129,38 @@ public static class GameplayHooks
         retryKey = f7;
     }
 
+    private static bool LoadHotspotVisibility()
+    {
+        if (HotspotStatePath == null || !File.Exists(HotspotStatePath))
+            return false;
+        try { return File.ReadAllText(HotspotStatePath).Trim() == "1"; }
+        catch (IOException ex) { GameplayHud.Report(ex); }
+        catch (UnauthorizedAccessException ex) { GameplayHud.Report(ex); }
+        return false;
+    }
+
+    private static void ToggleHotspotVisibility()
+    {
+        showHotspots = !showHotspots;
+        if (HotspotStatePath == null)
+            return;
+        try
+        {
+            Directory.CreateDirectory(Data);
+            string temporary = HotspotStatePath + ".pending";
+            File.WriteAllText(temporary, ShowHotspots ? "1" : "0");
+            if (File.Exists(HotspotStatePath))
+                File.Replace(temporary, HotspotStatePath, null);
+            else
+                File.Move(temporary, HotspotStatePath);
+        }
+        catch (IOException ex) { GameplayHud.Report(ex); }
+        catch (UnauthorizedAccessException ex) { GameplayHud.Report(ex); }
+    }
+
     public static void BeginLine(object manager, string raw)
     {
-        if (!Enabled(Option.SeenSkip) && !Enabled(Option.History) &&
-            !Enabled(Option.LargeChoices) && !Enabled(Option.Examined))
+        if (!Enabled(Option.SeenSkip) && !Enabled(Option.History) && !Enabled(Option.Examined))
             return;
         try
         {

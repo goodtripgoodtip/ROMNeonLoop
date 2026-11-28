@@ -6,9 +6,7 @@ using UnityEngine;
 public sealed class GameplayHud : MonoBehaviour
 {
     private static readonly HashSet<string> Reported = new HashSet<string>();
-    private GUIStyle choice;
     private GUIStyle text;
-    private GUIStyle selected;
     private int fontSize;
     private readonly List<string> actions = new List<string>();
 
@@ -50,9 +48,6 @@ public sealed class GameplayHud : MonoBehaviour
         fontSize = size;
         text = new GUIStyle(GUI.skin.label) { font = font, fontSize = size, wordWrap = true, richText = false };
         text.normal.textColor = Color.white;
-        choice = new GUIStyle(text) { fontSize = Mathf.RoundToInt(size * 1.42f) };
-        selected = new GUIStyle(choice) { fontStyle = FontStyle.Bold };
-        selected.normal.textColor = new Color(.85f, 1f, .73f);
     }
 
     private void DrawHud(bool retry)
@@ -83,14 +78,15 @@ public sealed class GameplayHud : MonoBehaviour
             DrawGlyphs(active, camera);
         if (GameplayHooks.Enabled(GameplayHooks.Option.TunnelExits) && IsMenu(active, "MaintenanceChase"))
             DrawExits(active);
-        object setMenu = GameAccess.Get<object>(scene, "setMenu");
-        if (RoomAcceptsHotspots(active, setMenu))
-            DrawHotspots(setMenu, camera);
+        if (AcceptsHotspots(active))
+            DrawHotspots(active, camera);
     }
 
-    internal static bool RoomAcceptsHotspots(object active, object room)
+    private static bool AcceptsHotspots(object menu)
     {
-        return ReferenceEquals(active, room) && GameAccess.Get<bool>(room, "Enabled");
+        var setMenuType = GameAccess.Type("SetMenu");
+        return GameAccess.IsActive(menu) && setMenuType != null && setMenuType.IsInstanceOfType(menu) &&
+            GameAccess.Get<bool>(menu, "Enabled");
     }
 
     private static bool IsMenu(object menu, string type)
@@ -106,9 +102,7 @@ public sealed class GameplayHud : MonoBehaviour
         {
             var items = GameAccess.Get<IList>(choices, "menuItems");
             bool[] marks = GameplayProgress.ObserveChoices(manager, items);
-            if (GameplayHooks.Enabled(GameplayHooks.Option.LargeChoices))
-                DrawChoices(choices, items, marks);
-            else if (camera != null && marks != null)
+            if (camera != null && marks != null)
                 DrawChoiceMarks(choices, camera, marks);
         }
     }
@@ -131,38 +125,6 @@ public sealed class GameplayHud : MonoBehaviour
             if (collider != null && GameplayHudArt.TryBounds(camera, collider.bounds, out row) &&
                 row.xMax + size + 5 <= view.xMax)
                 GameplayHudArt.Check(new Rect(row.xMax + 4, row.yMin, size, size));
-        }
-    }
-
-    private void DrawChoices(object choices, IList items, bool[] marks)
-    {
-        if (items == null || items.Count == 0)
-            return;
-        int highlight = GameAccess.Get<int>(choices, "highlightedIndex");
-        float width = Screen.width * .66f;
-        var lines = new List<string>();
-        var heights = new List<float>();
-        float total = 16;
-        foreach (object item in items)
-        {
-            string label = GameplayHooks.Plain(GameAccess.Get<string>(item, "plaintext"));
-            if (label.Length == 0)
-                label = GameplayHooks.Plain(GameAccess.Get<string>(item, "line"));
-            float lineHeight = choice.CalcHeight(new GUIContent(label), width - 24 - fontSize);
-            lines.Add(label);
-            heights.Add(lineHeight);
-            total += lineHeight;
-        }
-        var panel = new Rect((Screen.width - width) * .5f, Mathf.Max(5, Screen.height * .93f - total), width, total);
-        Backdrop(panel);
-        float y = panel.y + 8;
-        for (int i = 0; i < lines.Count; ++i)
-        {
-            GUI.Label(new Rect(panel.x + 12, y, width - 24 - fontSize, heights[i]), lines[i],
-                i == highlight ? selected : choice);
-            if (marks != null && marks[i])
-                GameplayHudArt.Check(new Rect(panel.xMax - 12 - fontSize, y + 2, fontSize, fontSize));
-            y += heights[i];
         }
     }
 
@@ -195,9 +157,10 @@ public sealed class GameplayHud : MonoBehaviour
             var point = new Vector2(screen.x, Screen.height - screen.y);
             if (screen.z <= 0 || !view.Contains(point))
                 continue;
-            bool complete = examined && AllActionsDone(tag);
+            var status = examined ? HotspotStatus(tag) : GameplayProgress.ActionStatus.Untried;
+            bool complete = status == GameplayProgress.ActionStatus.Covered;
             if (reveal || complete)
-                GameplayHudArt.Marker(point, size, reveal, complete);
+                GameplayHudArt.Marker(point, size, reveal, status);
             if (verbs && (hover == null || screen.z < hoveredAt.z) &&
                 Equals(GameAccess.Call(cursor, "HasMouseOver"), true))
             {
@@ -211,12 +174,17 @@ public sealed class GameplayHud : MonoBehaviour
         DrawActionIcons(hover, hoveredAt, view, size);
     }
 
-    private bool AllActionsDone(Component tag)
+    private GameplayProgress.ActionStatus HotspotStatus(Component tag)
     {
+        bool covered = true;
         foreach (string action in actions)
-            if (GameplayProgress.Status(tag, action) != GameplayProgress.ActionStatus.Covered)
-                return false;
-        return true;
+        {
+            var status = GameplayProgress.Status(tag, action);
+            if (status == GameplayProgress.ActionStatus.FollowUp)
+                return status;
+            covered &= status == GameplayProgress.ActionStatus.Covered;
+        }
+        return covered ? GameplayProgress.ActionStatus.Covered : GameplayProgress.ActionStatus.Untried;
     }
 
     private void DrawActionIcons(Component tag, Vector3 point, Rect view, float size)

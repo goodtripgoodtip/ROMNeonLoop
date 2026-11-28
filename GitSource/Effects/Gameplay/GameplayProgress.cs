@@ -10,7 +10,7 @@ using UnityEngine;
 
 public static class GameplayProgress
 {
-    internal enum ActionStatus { Untried, Tried, Covered }
+    internal enum ActionStatus { Untried, Tried, FollowUp, Covered }
 
     private static readonly HashSet<string> Records = new HashSet<string>(StringComparer.Ordinal);
     private static readonly Dictionary<string, HashSet<string>> Offered = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
@@ -20,6 +20,13 @@ public static class GameplayProgress
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex Menus = new Regex(@"<menu>[^<]*</menu>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly char[] ScriptCharacters = { '<', '>', '$', '[', ']', '{', '}' };
+    private static readonly Regex BooleanGate = new Regex(
+        @"^<if (\$[\w]+) (eq|neq) (true|false)>$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ConditionalTags = new Regex(
+        @"<(?:if [^<>]+|endif|/if)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly ConditionalWeakTable<string[], string[][]> Gates = new ConditionalWeakTable<string[], string[][]>();
+    private static readonly HashSet<string> ObservedGates = new HashSet<string>(StringComparer.Ordinal);
+    private static string[] activeGates;
     private static string conversation;
     private static bool dialogueStarted;
     private static readonly ConditionalWeakTable<object, Tuple<bool>> TaleChecks = new ConditionalWeakTable<object, Tuple<bool>>();
@@ -41,6 +48,7 @@ public static class GameplayProgress
             {
                 Records.Add("tried:" + key);
                 conversation = key;
+                activeGates = EligibleGates(ActionScript(tag, action));
                 dialogueStarted = false;
             }
             return key;
@@ -52,7 +60,7 @@ public static class GameplayProgress
     {
         if (key != null && action != "talk" && !dialogueStarted)
         {
-            Records.Add("done:" + key);
+            CompleteAction(key);
             if (conversation == key)
                 conversation = null;
         }
@@ -91,7 +99,7 @@ public static class GameplayProgress
         {
             if (!dialogueStarted || conversation == null || GameAccess.Get<bool>(manager, "_showingDialog"))
                 return;
-            Records.Add("done:" + conversation);
+            CompleteAction(conversation);
             conversation = null;
             dialogueStarted = false;
         }
@@ -102,10 +110,9 @@ public static class GameplayProgress
     {
         if (string.IsNullOrEmpty(action) || GameAccess.Get<object>(tag, "overrideTrigger") != null)
             return null;
-        var actions = GameAccess.Get<IDictionary>(tag, "ActionList");
         string effective = GameAccess.Get<bool>(tag, "forceTag") ?
             GameAccess.Get<string>(tag, "forceTagString") : action;
-        var script = actions == null || string.IsNullOrEmpty(effective) ? null : actions[effective] as string[];
+        var script = ActionScript(tag, action);
         if (script == null || script.Length == 0)
             return null;
         object memory = GameAccess.Type("Memory");
@@ -114,27 +121,113 @@ public static class GameplayProgress
         return Digest(location, GameplayExplore.Identity(tag), chapter, action, effective, Digest(script));
     }
 
+    private static string[] ActionScript(Component tag, string action)
+    {
+        var actions = GameAccess.Get<IDictionary>(tag, "ActionList");
+        string effective = GameAccess.Get<bool>(tag, "forceTag") ?
+            GameAccess.Get<string>(tag, "forceTagString") : action;
+        return actions == null || string.IsNullOrEmpty(effective) ? null : actions[effective] as string[];
+    }
+
+    private static string[][] ReadGates(string[] script)
+    {
+        var gates = new List<string[]>();
+        int depth = 0;
+        foreach (string instruction in script)
+        foreach (Match token in ConditionalTags.Matches(instruction ?? ""))
+        {
+            string line = token.Value;
+            if (line.StartsWith("<if ", StringComparison.OrdinalIgnoreCase))
+            {
+                if (depth == 0)
+                {
+                    var match = BooleanGate.Match(line);
+                    if (match.Success)
+                        gates.Add(new[] { match.Groups[1].Value, match.Groups[2].Value, match.Groups[3].Value, Digest(line) });
+                }
+                ++depth;
+            }
+            else if (--depth < 0)
+                return new string[0][];
+        }
+        return depth == 0 ? gates.ToArray() : new string[0][];
+    }
+
+    private static string[] EligibleGates(string[] script)
+    {
+        if (script == null)
+            return new string[0];
+        var eligible = new List<string>();
+        foreach (string[] gate in Gates.GetValue(script, ReadGates))
+        {
+            bool? flag = GameplayExplore.StoryFlag(gate[0]);
+            bool expected = (gate[2].Equals("true", StringComparison.OrdinalIgnoreCase)) ==
+                gate[1].Equals("eq", StringComparison.OrdinalIgnoreCase);
+            if (flag == expected)
+                eligible.Add(gate[3]);
+        }
+        return eligible.ToArray();
+    }
+
+    private static void CompleteAction(string key)
+    {
+        Records.Add("done:" + key);
+        if (!ActionComplete(key) || activeGates == null)
+            return;
+        foreach (string gate in activeGates)
+            AddRecord("seen:" + key + ":" + gate);
+    }
+
+    private static ActionStatus ContextStatus(Component tag, string action)
+    {
+        string key = ActionKey(tag, action);
+        var history = Status(key);
+        if (action == "use" && GameplayExplore.IsApartmentWriter(tag) &&
+            GameplayExplore.StoryFlag("$headphonesGot") == true)
+        {
+            bool? written = GameplayExplore.StoryFlag("$article_written");
+            return written == false ? ActionStatus.FollowUp :
+                written == true ? history : history == ActionStatus.Covered ? ActionStatus.Tried : history;
+        }
+        if (key == null || history == ActionStatus.Untried)
+            return history;
+        var script = ActionScript(tag, action);
+        foreach (string gate in EligibleGates(script))
+            if (!ObservedGates.Contains(key + ":" + gate))
+                return ActionStatus.FollowUp;
+        if (history == ActionStatus.Covered && script != null && Gates.GetValue(script, ReadGates).Length == 0)
+            foreach (string line in script)
+                if (line != null && line.IndexOf("<if ", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return ActionStatus.Tried;
+        return history;
+    }
+
     internal static ActionStatus Status(Component tag, string action)
     {
         try
         {
             if (action != "item")
-                return Status(ActionKey(tag, action));
+                return ContextStatus(tag, action);
             var scripts = GameAccess.Get<IDictionary>(tag, "ActionList");
             if (scripts == null)
                 return ActionStatus.Untried;
             bool found = false;
             bool tried = false;
             bool covered = true;
+            bool untried = false;
             foreach (string key in scripts.Keys)
                 if (GameplayExplore.ItemActionAvailable(key))
                 {
                     found = true;
-                    ActionStatus status = Status(ActionKey(tag, key));
+                    ActionStatus status = ContextStatus(tag, key);
+                    if (status == ActionStatus.FollowUp)
+                        return status;
+                    untried |= status == ActionStatus.Untried;
                     tried |= status != ActionStatus.Untried;
                     covered &= status == ActionStatus.Covered;
                 }
-            return found && covered ? ActionStatus.Covered : tried ? ActionStatus.Tried : ActionStatus.Untried;
+            return found && covered ? ActionStatus.Covered : tried && untried ? ActionStatus.FollowUp :
+                tried ? ActionStatus.Tried : ActionStatus.Untried;
         }
         catch (Exception error) { GameplayHud.Report(error); return ActionStatus.Untried; }
     }
@@ -161,7 +254,11 @@ public static class GameplayProgress
 
     private static void AddRecord(string record)
     {
-        if (!Records.Add(record) || !record.StartsWith("offered:", StringComparison.Ordinal))
+        if (!Records.Add(record))
+            return;
+        if (record.StartsWith("seen:", StringComparison.Ordinal))
+            ObservedGates.Add(record.Substring(5));
+        if (!record.StartsWith("offered:", StringComparison.Ordinal))
             return;
         string[] fields = record.Split(':');
         if (fields.Length != 3)
@@ -301,6 +398,8 @@ public static class GameplayProgress
     {
         Records.Clear();
         Offered.Clear();
+        ObservedGates.Clear();
+        activeGates = null;
         conversation = null;
         dialogueStarted = false;
     }
