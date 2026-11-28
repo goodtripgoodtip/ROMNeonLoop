@@ -25,6 +25,8 @@ internal sealed class SetupPackage : UserControl
     private bool working;
     internal bool Busy => working;
     internal Button ContinueButton => install;
+    internal int RequiredPageHeight { get; private set; }
+    internal event Action ContentHeightChanged;
 
     internal static bool TryOpen(string executable, out ZipArchive package)
     {
@@ -153,13 +155,15 @@ internal sealed class SetupPackage : UserControl
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(shell);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 11,
+        var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 12,
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(54, 40, 54, 0) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         for (int row = 0; row < layout.RowCount; row++)
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        shell.Controls.Add(layout, 0, 0);
+        scroller.Controls.Add(layout);
+        shell.Controls.Add(scroller, 0, 0);
         var title = new Label { Text = "NeonLoop", AutoSize = true, ForeColor = InstallerTheme.Heading(null), Margin = Padding.Empty };
         var subtitle = new Label { Text = ModSubtitle, AutoSize = true,
             ForeColor = InstallerTheme.AccentTextColor, Margin = new Padding(2, 0, 0, 0) };
@@ -183,24 +187,27 @@ internal sealed class SetupPackage : UserControl
         browse.Margin = Padding.Empty;
         layout.Controls.Add(field, 0, 4);
         layout.Controls.Add(browse, 1, 4);
-        desktop.Margin = new Padding(0, 18, 0, 5);
+        var shortcutsHeading = InstallerText.Heading("Shortcuts");
+        shortcutsHeading.Margin = new Padding(0, 18, 0, 5);
+        AddWide(layout, shortcutsHeading, 5);
+        desktop.Margin = new Padding(0, 0, 0, 5);
         startMenu.Margin = new Padding(0, 5, 0, 7);
-        AddWide(layout, desktop, 5);
-        AddWide(layout, startMenu, 6);
+        AddWide(layout, desktop, 6);
+        AddWide(layout, startMenu, 7);
         var previous = PreviousInstall();
         if (previous != null)
         {
             var legacy = new LinkLabel { Text = "Open previous NeonLoop install", AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
             InstallerTheme.Apply(legacy);
             legacy.LinkClicked += (_, _) => ManagedInstall.OpenFolder(previous);
-            AddWide(layout, legacy, 7);
+            AddWide(layout, legacy, 8);
         }
         status.Margin = new Padding(0, 10, 0, 3);
-        AddWide(layout, status, 8);
-        AddWide(layout, progress, 9);
+        AddWide(layout, status, 9);
+        AddWide(layout, progress, 10);
         var locate = new LinkLabel { Text = "Choose Steam game folder…", AutoSize = true };
         InstallerTheme.Apply(locate);
-        AddWide(layout, locate, 10);
+        AddWide(layout, locate, 11);
         install.MinimumSize = new Size(144, 46);
         install.Margin = Padding.Empty;
         var actions = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2,
@@ -217,6 +224,19 @@ internal sealed class SetupPackage : UserControl
         actions.Controls.Add(uninstall, 3, 1);
         actions.Controls.Add(install, 4, 1);
         shell.Controls.Add(actions, 0, 1);
+        InstallerPathPicker picker = null;
+        void MeasurePage()
+        {
+            int contentHeight = picker?.Height ?? layout.Height;
+            int height = ClientSize.Height - scroller.ClientSize.Height + contentHeight + 2;
+            if (height == RequiredPageHeight)
+                return;
+            RequiredPageHeight = height;
+            ContentHeightChanged?.Invoke();
+        }
+        layout.SizeChanged += (_, _) => MeasurePage();
+        actions.SizeChanged += (_, _) => MeasurePage();
+        scroller.SizeChanged += (_, _) => MeasurePage();
         void ChooseLocation(string current, Action<string> accept, bool allowNew)
         {
             if (working)
@@ -235,17 +255,20 @@ internal sealed class SetupPackage : UserControl
             }
             layout.Hide();
             actions.Hide();
-            InstallerPathPicker picker = null;
             void Return()
             {
                 picker?.Dispose();
+                picker = null;
                 layout.Show();
                 actions.Show();
+                MeasurePage();
             }
             picker = new InstallerPathPicker(current, true, path => { accept(path); Return(); },
                 Return, allowNew: allowNew);
             picker.Padding = new Padding(42, 32, 42, 0);
-            shell.Controls.Add(picker, 0, 0);
+            picker.SizeChanged += (_, _) => MeasurePage();
+            scroller.Controls.Add(picker);
+            MeasurePage();
         }
         browse.Click += (_, _) => ChooseLocation(folder.Text, path => folder.Text = path, true);
         locate.LinkClicked += (_, _) => ChooseLocation(selectedGameFolder, path =>
@@ -278,9 +301,10 @@ internal sealed class SetupPackage : UserControl
         float previousScale = 0;
         void FitContent()
         {
-            float scale = Math.Clamp(MathF.Min(ClientSize.Width / 1020f, ClientSize.Height / 570f), 0.88f, 2.4f);
-            int available = Math.Max(200, ClientSize.Width - (int)MathF.Round(114 * scale));
-            status.MaximumSize = requirement.MaximumSize = new Size(available, 0);
+            float heightBudget = Screen.FromControl(this).WorkingArea.Height * .55f;
+            float scale = Math.Clamp(MathF.Min(ClientSize.Width / 1020f, heightBudget / 570f), 0.88f, 2.4f);
+            requirement.MaximumSize = new Size(Math.Max(1, ClientSize.Width - (int)MathF.Round(114 * scale)), 0);
+            status.MaximumSize = new Size(Math.Max(1, requirement.MaximumSize.Width - SystemInformation.VerticalScrollBarWidth), 0);
             if (Math.Abs(previousScale - scale) < 0.04f)
                 return;
             previousScale = scale;
@@ -303,7 +327,8 @@ internal sealed class SetupPackage : UserControl
             field.Margin = new Padding(0, 0, Px(11), 0);
             fieldSurface.Padding = new Padding(Px(10), Px(9), Px(10), 0);
             browse.MinimumSize = new Size(Px(105), Px(47));
-            desktop.Margin = new Padding(0, Px(21), 0, Px(6));
+            shortcutsHeading.Margin = new Padding(0, Px(21), 0, Px(6));
+            desktop.Margin = new Padding(0, 0, 0, Px(6));
             startMenu.Margin = new Padding(0, Px(7), 0, Px(8));
             actions.Padding = new Padding(Px(51), Px(12), Px(51), Px(25));
             install.MinimumSize = new Size(Px(144), Px(47));
@@ -314,6 +339,7 @@ internal sealed class SetupPackage : UserControl
         Resize += (_, _) => FitContent();
         Disposed += (_, _) => scaledFonts.ForEach(font => font.Dispose());
         FitContent();
+        MeasurePage();
     }
 
     private static void AddWide(TableLayoutPanel layout, Control control, int row)

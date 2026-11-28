@@ -22,7 +22,7 @@ internal sealed class InstallWizard : Form
     private bool shortcutsPending;
     private readonly Label title = new() { AutoSize = true, UseMnemonic = false };
     private readonly Label description = TextLabel("");
-    private readonly Label action = TextLabel("");
+    private readonly Label action = InstallerText.Heading("");
     private readonly Label next = TextLabel("");
     private readonly Label timingText = TextLabel("");
     private readonly System.Windows.Forms.Timer timingTimer = new() { Interval = 1000 };
@@ -36,7 +36,7 @@ internal sealed class InstallWizard : Form
     private readonly TableLayoutPanel content = Stack();
     private readonly TableLayoutPanel progress = Stack();
     private readonly FlowLayoutPanel buttons = ButtonRow();
-    private readonly TableLayoutPanel consentBar = Stack();
+    private readonly FlowLayoutPanel consentBar = new() { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = Padding.Empty };
     private readonly ProgressBar total = new() { Dock = DockStyle.Fill, AccessibleName = "Overall installation progress" };
     private readonly ProgressBar current = new() { Dock = DockStyle.Fill, AccessibleName = "Current action progress" };
     private readonly LinkLabel details = new() { Text = "Show setup details", AutoSize = true };
@@ -74,6 +74,7 @@ internal sealed class InstallWizard : Form
     private bool closeAfterOperation;
     private bool launchingGame;
     private bool resizeQueued;
+    private bool resizingWindow;
     private TextBox? longTextPanel;
     private bool pendingPayload;
     private bool payloadExtracted;
@@ -115,39 +116,40 @@ internal sealed class InstallWizard : Form
         title.ForeColor = InstallerTheme.Heading(null);
 
         layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1, RowCount = 4, Padding = new Padding(38, 30, 38, 0), Margin = Padding.Empty };
+            ColumnCount = 1, RowCount = 3, Padding = new Padding(38, 30, 38, 0), Margin = Padding.Empty };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < 3; i++)
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         var header = Stack();
         Add(header, title);
         Wrap(header, description);
         Add(header, new Panel { Dock = DockStyle.Top, Height = 1, BackColor = InstallerTheme.Divider, Margin = new Padding(0, 8, 0, 19) });
         layout.Controls.Add(header, 0, 0);
         layout.Controls.Add(content, 0, 1);
-        Add(progress, action);
+        AddProgressLabel(action, 2);
         Add(progress, current, 22);
-        Add(progress, next);
+        AddProgressLabel(next, 2);
         Add(progress, total, 18);
-        Add(progress, timingText);
+        AddProgressLabel(timingText, 5);
         progress.Visible = false;
         layout.Controls.Add(progress, 0, 2);
         buttons.FlowDirection = FlowDirection.RightToLeft;
         buttons.Margin = Padding.Empty;
         diagnostics = ConsolePanel();
-        layout.Controls.Add(diagnostics, 0, 3);
-        body = new BufferedPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        body = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
         body.Controls.Add(layout);
         body.SizeChanged += (_, _) => QueuePageFit();
-        wizardPage = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        layout.SizeChanged += (_, _) => QueuePageFit();
+        wizardPage = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty };
         wizardPage.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         wizardPage.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        wizardPage.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         wizardPage.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         wizardPage.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         wizardPage.Controls.Add(body, 0, 0);
-        wizardPage.Controls.Add(consentBar, 0, 1);
-        wizardPage.Controls.Add(buttons, 0, 2);
+        wizardPage.Controls.Add(diagnostics, 0, 1);
+        wizardPage.Controls.Add(consentBar, 0, 2);
+        wizardPage.Controls.Add(buttons, 0, 3);
         stages.BackColor = InstallerTheme.StageBar;
         foreach (SetupStage step in Enum.GetValues<SetupStage>())
         {
@@ -170,6 +172,7 @@ internal sealed class InstallWizard : Form
         if (package != null)
         {
             locationPage = new SetupPackage(package, OpenPackagedInstallAsync, OpenPackagedRemoval);
+            locationPage.ContentHeightChanged += QueuePageFit;
             MinimumSize = new Size(700, 535);
             ClientSize = new Size(1020, 615);
             ShowStage(SetupStage.Location, locationPage);
@@ -191,20 +194,26 @@ internal sealed class InstallWizard : Form
         };
         openLog.Click += (_, _) => CopyDetails();
         Resize += (_, _) => FitLabels();
-        ResizeEnd += (_, _) => QueuePageFit();
+        ResizeBegin += (_, _) => resizingWindow = true;
+        ResizeEnd += (_, _) => { resizingWindow = false; QueuePageFit(); };
         DpiChanged += (_, _) => QueuePageFit();
-        InstallerWindow.ScaleText(this, new Size(1000, 540), title, console, scale =>
+        Shown += (_, _) => QueuePageFit();
+        InstallerWindow.ScaleText(this, new Size(1000, 770), title, console, scale =>
         {
             int Px(int value) => (int)MathF.Round(value * scale);
             layout.Padding = new Padding(Px(42), Px(32), Px(42), 0);
+            diagnostics.Padding = new Padding(Px(42), 0, Px(42), 0);
             buttons.Padding = new Padding(Px(42), Px(12), Px(42), Px(20));
             consentBar.Padding = new Padding(Px(42), Px(8), Px(42), 0);
             foreach (Button tab in stageButtons)
                 tab.MinimumSize = new Size(0, Px(50));
             progress.RowStyles[1].Height = Px(22);
             progress.RowStyles[3].Height = Px(18);
+            progress.RowStyles[0].Height = Font.Height * 2 + action.Margin.Vertical;
+            progress.RowStyles[2].Height = Font.Height * 2 + next.Margin.Vertical;
+            progress.RowStyles[4].Height = Font.Height * 5 + timingText.Margin.Vertical;
             FitLabels();
-        });
+        }, workAreaHeightShare: .55);
         FormClosing += (_, args) =>
         {
             if (launchingGame)
@@ -408,6 +417,7 @@ internal sealed class InstallWizard : Form
             stageBody.Controls.Add(page);
         page.Show();
         page.BringToFront();
+        QueuePageFit();
         for (int i = 0; i < stageButtons.Count; i++)
         {
             bool selected = i == (int)stage;
@@ -443,6 +453,7 @@ internal sealed class InstallWizard : Form
             }
             locationPage = new SetupPackage(setupArchive, OpenPackagedInstallAsync, OpenPackagedRemoval,
                 installFolder, Back, desktopShortcut, startMenuShortcut);
+            locationPage.ContentHeightChanged += QueuePageFit;
             ShowStage(SetupStage.Location, locationPage);
             AcceptButton = locationPage.ContinueButton;
         }
@@ -461,7 +472,8 @@ internal sealed class InstallWizard : Form
 
     private Control ConsolePanel()
     {
-        var pane = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var pane = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+        pane.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         pane.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true, Margin = new Padding(0) };
@@ -498,12 +510,11 @@ internal sealed class InstallWizard : Form
         }
         content.RowStyles.Clear();
         content.RowCount = 0;
+        body.AutoScrollPosition = Point.Empty;
         while (buttons.Controls.Count > 0)
             buttons.Controls[0].Dispose();
         while (consentBar.Controls.Count > 0)
             consentBar.Controls[0].Dispose();
-        consentBar.RowStyles.Clear();
-        consentBar.RowCount = 0;
         consentBar.Visible = false;
         progress.Visible = false;
         diagnostics.Visible = help;
@@ -539,9 +550,16 @@ internal sealed class InstallWizard : Form
                 return;
             }
             if (!string.IsNullOrEmpty(session.Results))
+            {
+                var results = TextGroup(content, "Installation results");
                 foreach (string line in session.Results.Split(Environment.NewLine))
                     if (!line.StartsWith("Network:", StringComparison.Ordinal))
-                        Wrap(content, TextLabel(line));
+                    {
+                        const string soundtrack = "Available soundtrack: ";
+                        InstallerText.Row(results, line.StartsWith(soundtrack, StringComparison.Ordinal) ? "Soundtrack" : "Setup",
+                            line.StartsWith(soundtrack, StringComparison.Ordinal) ? line[soundtrack.Length..] : line);
+                    }
+            }
             ShowLocation();
             if (GameRunning)
             {
@@ -609,9 +627,9 @@ internal sealed class InstallWizard : Form
 
     private void ShowLocation()
     {
-        var location = TextLabel("Installed in " + installFolder);
-        Wrap(content, location);
-        Add(content, Link("Open install location", () =>
+        var location = TextGroup(content, "Installed files");
+        InstallerText.Row(location, "Install location", installFolder);
+        Add(location, Link("Open install location", () =>
         {
             try { ManagedInstall.OpenFolder(installFolder); }
             catch (Exception error)
@@ -668,9 +686,10 @@ internal sealed class InstallWizard : Form
         }
         Page(firstVisit ? "Installation complete" : "Manage downloads and tools",
             "Remove setup files to free space. Your installed soundtracks, finished cutscenes and game settings stay.", stage: SetupStage.Play);
-        if (session.HasUnfinishedCutscenes)
-            Wrap(content, TextLabel("Unfinished cutscene work is kept by default so you can finish later."));
         ShowLocation();
+        var cleanup = TextGroup(content, "Files you can remove");
+        if (session.HasUnfinishedCutscenes)
+            InstallerText.Row(cleanup, "Unfinished cutscenes", "Setup keeps work in progress by default so you can finish later.");
         var checks = groups.Select(group => new InstallerCheckBox
         {
             Text = group.Title + " · " + InstallFiles.Size(group.Bytes),
@@ -678,8 +697,10 @@ internal sealed class InstallWizard : Form
         }).ToArray();
         for (int i = 0; i < groups.Length; i++)
         {
-            Add(content, checks[i]);
-            Wrap(content, TextLabel(groups[i].Details));
+            Add(cleanup, checks[i]);
+            var explanation = TextLabel(groups[i].Details);
+            explanation.Margin = new Padding(30, 0, 0, 12);
+            Wrap(cleanup, explanation);
         }
         void Continue()
         {
@@ -759,13 +780,14 @@ internal sealed class InstallWizard : Form
         void ShowStep(int index)
         {
             var step = steps[index];
-            Page($"Uninstall NeonLoop · {index + 1} of {steps.Length}", step.Details, stage: SetupStage.Location);
-            Wrap(content, TextLabel(step.Title));
+            Page($"Uninstall NeonLoop · {index + 1} of {steps.Length}", "", stage: SetupStage.Location);
+            var removal = TextGroup(content, step.Title);
+            InstallerText.Row(removal, "What setup removes", step.Details);
             if (index == 1)
                 foreach (string dataFolder in ManagedInstall.DataFolders(folder).Where(Directory.Exists))
-                    Wrap(content, TextLabel(dataFolder));
+                    InstallerText.Row(removal, "Data location", dataFolder);
             else
-                Wrap(content, TextLabel(folder));
+                InstallerText.Row(removal, "Install location", folder);
             var cancelButton = AddButton("Cancel", () =>
             {
                 stages.Visible = true;
@@ -777,7 +799,7 @@ internal sealed class InstallWizard : Form
                 AddButton("Back", () => ShowStep(index - 1));
             if (index + 1 < steps.Length)
             {
-                Wrap(content, TextLabel("Removal starts after you confirm all three steps."));
+                InstallerText.Row(removal, "Confirmation", "Removal starts after you confirm all three steps.");
                 Primary("Confirm and continue", () => ShowStep(index + 1));
                 return;
             }
@@ -807,10 +829,11 @@ internal sealed class InstallWizard : Form
     private Control CustomOptions()
     {
         var panel = Stack();
+        TableLayoutPanel soundtrackOptions = null;
         if (pendingPayload)
         {
-            Add(panel, TextLabel("Soundtracks"));
-            AddSoundtrackExplanation(panel);
+            soundtrackOptions = TextGroup(panel, "Soundtracks");
+            AddSoundtrackExplanation(soundtrackOptions);
             customPacks ??= session.Request?.Libraries ?? session.InstalledLibraries;
         }
         var cueNames = pendingPayload ? MusicPack.Libraries : session.InstalledLibraries;
@@ -821,24 +844,24 @@ internal sealed class InstallWizard : Form
             Enabled = !session.Pack.HasLibrary(key)
         }).ToArray() : [];
         foreach (var pack in packs)
-            Add(panel, pack);
+            Add(soundtrackOptions, pack);
         InstallerCheckBox[] scenes = cueNames.Select(key => new InstallerCheckBox
         {
             Text = MusicPack.Name(key), Checked = customMovies.Contains(key)
         }).ToArray();
-        Add(panel, TextLabel("Optional cutscene conversion"));
-        Wrap(panel, TextLabel(InstallSession.CutscenePurpose));
-        Wrap(panel, TextLabel(InstallSession.ProcessingChoices));
+        var cutscenes = TextGroup(panel, "Optional cutscene conversion");
+        AddCutsceneExplanation(cutscenes);
         if (scenes.Length != 0)
             foreach (InstallerCheckBox choice in scenes)
-                Add(panel, choice);
+                Add(cutscenes, choice);
         else
-            Add(panel, Link("Get music packs for remixed cutscenes", () => { saveCustom(); MusicOptions(); }));
+            Add(cutscenes, Link("Get music packs for remixed cutscenes", () => { saveCustom(); MusicOptions(); }));
 
         var offline = new InstallerCheckBox { Text = "Use downloads I already have", Checked = localOnly };
         var gpu = new InstallerCheckBox { Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = consent };
-        Add(panel, offline);
-        Add(panel, gpu);
+        Add(cutscenes, gpu);
+        var setup = TextGroup(panel, "Setup preferences");
+        Add(setup, offline);
         for (int i = 0; i < packs.Length; i++)
         {
             var pack = packs[i];
@@ -851,9 +874,9 @@ internal sealed class InstallWizard : Form
                     scene.Checked = false;
             };
         }
-        Add(panel, Link("Game network privacy", () => PrivacyOptions()));
+        Add(setup, Link("Game network privacy", () => PrivacyOptions()));
         if (!pendingPayload)
-            Add(panel, Link("Find Steam game again…", async () =>
+            Add(setup, Link("Find Steam game again…", async () =>
             {
                 saveCustom();
                 await LocateAsync();
@@ -873,12 +896,14 @@ internal sealed class InstallWizard : Form
     {
         saveCustom();
         Page("Game network privacy", "Choose how the NeonLoop game copy can connect.", stage: SetupStage.Review);
-        Add(content, ReadOnlyPanel(NetworkPrivacy.Details, "Base game network activity", compact: true));
+        var activity = TextGroup(content, "Base game network activity");
+        Add(activity, ReadOnlyPanel(NetworkPrivacy.Details, "Base game network activity", compact: true));
+        var choices = TextGroup(content, "Network choices");
         var allow = new InstallerRadioButton { Text = "Allow the game’s normal network access", Checked = session.Network != "block" };
         var block = new InstallerRadioButton { Text = "Block outgoing traffic from the NeonLoop copy", Checked = session.Network == "block" };
-        Add(content, allow);
-        Add(content, block);
-        Wrap(content, TextLabel("If you choose Block, " + NetworkPrivacy.BlockSummary));
+        Add(choices, allow);
+        Add(choices, block);
+        InstallerText.Row(choices, "If you choose Block", NetworkPrivacy.BlockSummary);
         AddButton("Back", () => Home(showSetup: !applyNow));
         Primary("Save choice", async () =>
         {
@@ -910,7 +935,8 @@ internal sealed class InstallWizard : Form
     private void MusicOptions(string status = null)
     {
         Page("Music packs", status ?? "Add a soundtrack here. Choose it under Music in the F10 menu when you play.");
-        Wrap(content, TextLabel(InstallSession.SoundtrackPurpose));
+        var packs = TextGroup(content, "Soundtrack choices");
+        AddSoundtrackExplanation(packs);
         if (session.CanPlay)
         {
             ShowLocation();
@@ -920,15 +946,15 @@ internal sealed class InstallWizard : Form
         {
             if (session.Pack.HasLibrary(key))
             {
-                Add(content, TextLabel(MusicPack.Name(key) + " · Installed"));
+                InstallerText.Row(packs, MusicPack.Name(key), "Installed");
                 continue;
             }
             InstallAsset asset = session.MusicAssets.FirstOrDefault(item => item.key == key);
             if (asset != null)
-                Add(content, Link("Download " + asset.label, () => ConfirmMusicDownload(asset)));
+                Add(packs, Link("Download " + asset.label, () => ConfirmMusicDownload(asset)));
         }
         if (session.MusicAssets.Length != 0)
-            Add(content, Link("Add a downloaded pack…", async () => await PickMusicAsync()));
+            Add(packs, Link("Add a downloaded pack…", async () => await PickMusicAsync()));
         AddButton("Back", () => Home());
     }
 
@@ -945,8 +971,9 @@ internal sealed class InstallWizard : Form
     {
         Page("Add " + asset.label, "Setup verifies and installs this soundtrack for gameplay.");
         bool needsDownload = session.DownloadsNeeded([asset]).Length != 0;
-        Wrap(content, TextLabel(needsDownload ? "Download · " + InstallFiles.Size(asset.bytes) + " from GitHub" :
-            "Setup can use an embedded or local copy."));
+        var source = TextGroup(content, "Soundtrack files");
+        InstallerText.Row(source, "Source", needsDownload ? InstallFiles.Size(asset.bytes) + " to download from GitHub" :
+            "Setup can use an embedded or local copy.");
         ShowLocation();
         AddButton("Back", () => MusicOptions());
         Primary(needsDownload ? "Download and add" : "Add soundtrack", async () => await RunMusicStepAsync(token => Task.Run(() =>
@@ -1053,7 +1080,7 @@ internal sealed class InstallWizard : Form
                 Offline: session.IsOfflinePackage);
         session.Movies = custom && !pendingPayload ? customMovies.Where(key =>
             session.Pack.HasLibrary(key) || session.Request?.Libraries.Contains(key) == true).ToArray() : session.Request.Movies;
-        string review;
+        List<InstallSession.ReviewSection> review;
         try { review = session.Review(CancellationToken.None); }
         catch (Exception error) { Finish(error); return Task.CompletedTask; }
         string summary = session.Movies.Length == 0
@@ -1064,7 +1091,7 @@ internal sealed class InstallWizard : Form
         string network = session.IsOfflinePackage || localOnly || session.Request?.Offline == true
             ? "Setup uses the files in the installer and any verified local files."
             : bytes == 0 ? (session.NeedsMovieWork ? "" : "No downloads are expected.") :
-                "Soundtracks · " + InstallFiles.Size(bytes) + " to download.";
+                InstallFiles.Size(bytes) + " of soundtrack downloads.";
         ShowInstallReview(summary, network, review);
         return Task.CompletedTask;
     }
@@ -1076,16 +1103,16 @@ internal sealed class InstallWizard : Form
         easyMovies ??= session.Request?.Movies.Any(key => !session.MovieReady(key)) == true;
         var selections = MusicPack.Libraries.Select(key =>
             new InstallerCheckBox { Text = SoundtrackChoice(key), Checked = easyPacks.Contains(key) }).ToArray();
-        AddSoundtrackExplanation(content);
+        var soundtracks = TextGroup(content, "Soundtracks");
+        AddSoundtrackExplanation(soundtracks);
         foreach (var item in selections)
-            Add(content, item);
+            Add(soundtracks, item);
         var movies = new InstallerCheckBox { Text = "Also convert cutscenes for the selected soundtracks", Checked = easyMovies == true };
         var gpu = new InstallerCheckBox { Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = easyHardware };
-        Add(content, movies);
-        Add(content, gpu);
-        Wrap(content, TextLabel(InstallSession.CutscenePurpose));
-        Wrap(content, TextLabel(InstallSession.ProcessingChoices));
-        Wrap(content, TextLabel("You can play with your soundtrack while setup converts the cutscenes."));
+        var cutscenes = TextGroup(content, "Optional cutscene conversion");
+        AddCutsceneExplanation(cutscenes);
+        Add(cutscenes, movies);
+        Add(cutscenes, gpu);
         void UpdateCutsceneChoices()
         {
             movies.Enabled = selections.Any(item => item.Checked);
@@ -1112,10 +1139,17 @@ internal sealed class InstallWizard : Form
         });
     }
 
-    private void AddSoundtrackExplanation(TableLayoutPanel panel)
+    private static void AddSoundtrackExplanation(TableLayoutPanel panel)
     {
-        Wrap(panel, TextLabel(InstallSession.SoundtrackPurpose));
-        Wrap(panel, TextLabel(InstallSession.OriginalSoundtrack));
+        InstallerText.Row(panel, "NeonLoop soundtracks", InstallSession.SoundtrackPurpose);
+        InstallerText.Row(panel, "Original soundtrack", InstallSession.OriginalSoundtrack);
+    }
+
+    private static void AddCutsceneExplanation(TableLayoutPanel panel)
+    {
+        InstallerText.Row(panel, "What it changes", InstallSession.CutscenePurpose);
+        InstallerText.Row(panel, "Processing time", InstallSession.ProcessingChoices);
+        InstallerText.Row(panel, "Play while converting", "You can play with your soundtrack while setup converts the cutscenes.");
     }
 
     private static string SoundtrackChoice(string key) => key switch
@@ -1157,7 +1191,7 @@ internal sealed class InstallWizard : Form
         foreach (var group in GameplayInstallSettings.Options.GroupBy(option => option.Group))
         {
             var column = group.Key is "Exploration" or "Puzzle assists" or "Game startup" ? right : left;
-            Add(column, TextLabel(group.Key));
+            Add(column, InstallerText.Heading(group.Key));
             foreach (var option in group)
             {
                 var box = new InstallerCheckBox { Text = option.Label, Checked = GameplayInstallSettings.On(flags, option.Bit) };
@@ -1235,6 +1269,17 @@ internal sealed class InstallWizard : Form
         buttons.Controls.AddRange([play, back]);
         layout.Controls.Add(buttons, 0, 3);
         dialog.Controls.Add(layout);
+        void FitDialog()
+        {
+            int width = Math.Max(1, scroller.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+            heading.MaximumSize = errorText.MaximumSize = new Size(width, 0);
+            layout.PerformLayout();
+            InstallerWindow.ExpandToContent(dialog, dialog.ClientSize.Height - scroller.ClientSize.Height + panel.Height + 2);
+        }
+        dialog.Shown += (_, _) => FitDialog();
+        dialog.ResizeEnd += (_, _) => FitDialog();
+        dialog.DpiChanged += (_, _) => dialog.BeginInvoke(FitDialog);
+        errorText.TextChanged += (_, _) => FitDialog();
         InstallerTheme.Apply(dialog);
         InstallerTheme.Primary(play);
         InstallerTheme.Secondary(back);
@@ -1243,43 +1288,38 @@ internal sealed class InstallWizard : Form
         return dialog.ShowDialog(this) == DialogResult.OK;
     }
 
-    private void ShowInstallReview(string summary, string network, string review)
+    private void ShowInstallReview(string summary, string network, List<InstallSession.ReviewSection> review)
     {
         bool agreed = false;
+        bool showDetails = false;
         void RenderReview()
         {
             Page("Ready to install", summary, stage: SetupStage.Review);
-            Wrap(content, TextLabel("Install location · " + installFolder));
-            Wrap(content, TextLabel("Steam game found · " + session.Steam.Installed));
+            var files = TextGroup(content, "Game and shortcuts");
+            InstallerText.Row(files, "Install location", installFolder);
+            InstallerText.Row(files, "Steam game found", session.Steam.Installed);
             if (pendingPayload)
             {
-                string runtime = ManagedInstall.PreviewRuntime(installFolder);
-                Wrap(content, TextLabel("Private game, music and setup files · " + runtime));
-                if (!GameInstaller.InstallFiles.IsInside(runtime, installFolder))
-                    Wrap(content, TextLabel("Setup keeps the existing private game location so Windows permissions and any network rules still apply."));
-                if (desktopShortcut || startMenuShortcut)
-                    Wrap(content, TextLabel(desktopShortcut && startMenuShortcut ? "Add desktop and Start menu shortcuts." :
-                        desktopShortcut ? "Add a desktop shortcut." : "Add a Start menu shortcut."));
+                InstallerText.Row(files, "Shortcuts", desktopShortcut && startMenuShortcut ? "Desktop and Start menu" :
+                    desktopShortcut ? "Desktop" : startMenuShortcut ? "Start menu" : "No new shortcuts");
             }
-            if (session.Easy)
-                Wrap(content, TextLabel("Easy Install skips the firewall check."));
-            else if (session.Network == "block")
-                Wrap(content, TextLabel(NetworkPrivacy.BlockSummary));
-            else
-                Wrap(content, TextLabel("Normal network access. Setup removes any NeonLoop block rules for this game copy."));
             if (!string.IsNullOrEmpty(network))
-                Wrap(content, TextLabel(network));
+                InstallerText.Row(files, "Downloads", network);
+            if (!session.Easy)
+                InstallerText.Row(files, "Network privacy", session.Network == "block" ? NetworkPrivacy.BlockSummary :
+                    "Normal network access. Setup removes any NeonLoop block rules for this game copy.");
             if (session.NeedsMovieWork)
             {
-                Wrap(content, TextLabel(session.ProcessorSummary));
+                var cutscenes = TextGroup(content, "Optional cutscene conversion");
+                InstallerText.Row(cutscenes, "What it changes", "Remixes the music in cutscenes for your selected soundtracks.");
                 bool local = session.IsOfflinePackage || localOnly || session.Request?.Offline == true;
                 var tools = session.DownloadsNeeded(session.ToolsFor(InstallHardware.Cpu));
                 long toolBytes = tools.Sum(asset => asset.bytes);
                 if (!local && toolBytes > 0)
-                    Wrap(content, TextLabel("Cutscene tools may need " + InstallFiles.Size(toolBytes) +
-                        " in downloads." + (session.AllowHardwareCheck ? " Setup asks separately before downloading the NVIDIA runtime." : "")));
-                Wrap(content, TextLabel("Python and uv set up the local tools. PyTorch and the Bandit model separate the audio. FFmpeg helps render the new clips."));
-                Add(content, Link("Skip cutscene conversion", () =>
+                    InstallerText.Row(cutscenes, "Tool downloads", "Up to " + InstallFiles.Size(toolBytes) + "." +
+                        (session.AllowHardwareCheck ? " Setup asks separately before downloading the NVIDIA runtime." : ""));
+                InstallerText.Row(cutscenes, "Processing time", session.ProcessorSummary);
+                Add(cutscenes, Link("Skip cutscene conversion", () =>
                 {
                     string[] pending = session.Movies.Where(key => !session.MovieReady(key)).ToArray();
                     easyMovies = false;
@@ -1287,10 +1327,32 @@ internal sealed class InstallWizard : Form
                     _ = ReviewAsync(selectionConfirmed: true);
                 }));
             }
-            Add(content, Link("Show setup details", () => ShowReviewText("Setup details", review, RenderReview)));
+            TableLayoutPanel detailsGroup = InstallerText.Group("Setup details");
+            detailsGroup.Visible = showDetails;
+            if (pendingPayload)
+            {
+                string runtime = ManagedInstall.PreviewRuntime(installFolder);
+                InstallerText.Row(detailsGroup, "Private game and setup files", runtime);
+                if (!GameInstaller.InstallFiles.IsInside(runtime, installFolder))
+                    InstallerText.Row(detailsGroup, "Existing data", "Setup keeps the existing private game location so Windows permissions and any network rules still apply.");
+            }
+            if (session.Easy)
+                InstallerText.Row(detailsGroup, "Firewall", "Easy Install skips the firewall check.");
+            if (session.NeedsMovieWork)
+                InstallerText.Row(detailsGroup, "Conversion tools", "Python and uv set up the tools. PyTorch and the Bandit model separate audio. FFmpeg renders the remixed clips.");
+            Add(detailsGroup, Link("View full setup plan", () => ShowSetupPlan(review, RenderReview)));
+            LinkLabel toggleDetails = null;
+            toggleDetails = Link(showDetails ? "Hide setup details" : "Show setup details", () =>
+            {
+                detailsGroup.Visible = showDetails = !showDetails;
+                toggleDetails.Text = showDetails ? "Hide setup details" : "Show setup details";
+                QueuePageFit();
+            });
+            Add(content, toggleDetails);
+            Add(content, detailsGroup);
             var acceptTerms = new InstallerCheckBox { Text = "I agree to the terms", Checked = agreed };
-            Add(consentBar, Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, RenderReview)));
-            Add(consentBar, acceptTerms);
+            consentBar.Controls.Add(Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, RenderReview)));
+            consentBar.Controls.Add(acceptTerms);
             consentBar.Visible = true;
             AddButton("Back", () => { if (custom) Home(showSetup: true); else EasySelection(); });
             var accept = AddButton("Install", async () =>
@@ -1308,6 +1370,45 @@ internal sealed class InstallWizard : Form
             };
         }
         RenderReview();
+    }
+
+    private void ShowSetupPlan(List<InstallSession.ReviewSection> sections, Action back)
+    {
+        Page("Setup plan", "Review the files and settings that setup uses.", stage: SetupStage.Review);
+        content.SuspendLayout();
+        foreach (var section in sections)
+        {
+            var group = InstallerText.Group(section.Title);
+            foreach (var (label, value) in section.Rows)
+                InstallerText.Row(group, label, value);
+            if (section.Downloads.Count > 0)
+                Add(group, Link("View individual download files", () => ShowPlannedDownloads(section.Downloads,
+                    () => ShowSetupPlan(sections, back))));
+            Add(content, group);
+        }
+        content.ResumeLayout();
+        AddButton("Back to review", back);
+        QueuePageFit();
+    }
+
+    private void ShowPlannedDownloads(List<InstallSession.ReviewSection> downloads, Action back)
+    {
+        Page("Planned downloads", "Choose a file to see its size, source and checksum.", stage: SetupStage.Review);
+        var files = InstallerText.Group("Cutscene tools and models");
+        foreach (var download in downloads)
+            Add(files, Link(download.Title, () => ShowPlannedDownload(download, () => ShowPlannedDownloads(downloads, back))));
+        Add(content, files);
+        AddButton("Back to setup plan", back);
+    }
+
+    private void ShowPlannedDownload(InstallSession.ReviewSection download, Action back)
+    {
+        Page("Download details", "", stage: SetupStage.Review);
+        var file = InstallerText.Group(download.Title);
+        foreach (var (label, value) in download.Rows)
+            InstallerText.Row(file, label, value);
+        Add(content, file);
+        AddButton("Back to downloads", back);
     }
 
     private void ShowReviewText(string heading, string text, Action back)
@@ -1492,7 +1593,7 @@ internal sealed class InstallWizard : Form
                 string[] missing = session.Request.Libraries.Where(key => !session.Pack.HasLibrary(key))
                     .Select(key => MusicPack.Name(key) + " soundtrack").Concat(session.Request.Movies
                         .Where(key => !session.MovieReady(key)).Select(key => MusicPack.Name(key) + " cutscenes")).ToArray();
-                Wrap(content, TextLabel("Still needed · " + string.Join(", ", missing)));
+                InstallerText.Row(TextGroup(content, "Remaining setup"), "Still needed", string.Join(", ", missing));
                 AddButton("Play with completed features", () =>
                 {
                     session.Request = session.Request with { AllowLimited = true };
@@ -1525,18 +1626,15 @@ internal sealed class InstallWizard : Form
         ShowDetails(false);
         AddButton("Stop setup", CancelWork);
         AddSkipCutscenes();
-        WrapTiming();
         RefreshTiming();
     }
 
-    private void WrapTiming()
+    private void AddProgressLabel(Label label, int lines)
     {
-        foreach (Label label in new[] { timingText, action, next })
-        {
-            label.MaximumSize = WrappedLabelSize();
-            if (!wrapped.Contains(label))
-                wrapped.Add(label);
-        }
+        label.AutoSize = false;
+        label.AutoEllipsis = true;
+        label.Dock = DockStyle.Fill;
+        Add(progress, label, Font.Height * lines + label.Margin.Vertical);
     }
 
     private CancellationToken StartOperation()
@@ -1669,7 +1767,7 @@ internal sealed class InstallWizard : Form
             current.Style = count == 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Blocks;
             if (count > 0)
                 current.Value = Math.Clamp((int)(100.0 * done / count), 0, 100);
-            action.Text = (verbose ? clean : BriefProgress(clean) ?? cutsceneTiming?.Label ?? activeStep ?? "Getting things ready…")
+            action.Text = (BriefProgress(clean) ?? cutsceneTiming?.Label ?? activeStep ?? "Getting things ready…")
                 + (count > 0 ? $" · {current.Value}%" : "");
             RefreshTiming();
         }));
@@ -1688,7 +1786,7 @@ internal sealed class InstallWizard : Form
             ? "Current action · " + CutsceneTiming.Format(actionTiming.Remaining(duration.TotalSeconds, active: true)) : "";
         var lines = new List<string> { "Elapsed · " + elapsed };
         if (estimate.Length != 0)
-            lines[0] += "   |   " + estimate;
+            lines.Add(estimate);
         if (skipped)
             lines.Add("Skipping unfinished cutscene conversion. Setup will keep completed work.");
         else if (cutsceneTiming?.HasPlan == true)
@@ -1696,12 +1794,8 @@ internal sealed class InstallWizard : Form
         else if (currentStage is SetupStage.Install or SetupStage.Tools or SetupStage.Separate or SetupStage.Render)
             lines.Add("Total remaining · " + (activeStep == "Installation complete" ? "done" : "estimating…"));
         string text = string.Join(Environment.NewLine, lines);
-        if (timingText.Text == text)
-            return;
-        int previousHeight = timingText.PreferredHeight;
-        timingText.Text = text;
-        if (timingText.PreferredHeight != previousHeight)
-            QueuePageFit();
+        if (timingText.Text != text)
+            timingText.Text = text;
     }
 
     private static string BriefProgress(string text)
@@ -1710,6 +1804,8 @@ internal sealed class InstallWizard : Form
             return "Opening Steam…";
         if (text.StartsWith("Starting the private game", StringComparison.Ordinal))
             return "Starting the game…";
+        if (text.StartsWith("Copying ", StringComparison.Ordinal))
+            return "Copying game files…";
         if (text.StartsWith("Downloading ", StringComparison.Ordinal) ||
             text.StartsWith("Retrying download ", StringComparison.Ordinal) ||
             text.StartsWith("Reading local ", StringComparison.Ordinal) ||
@@ -1741,11 +1837,14 @@ internal sealed class InstallWizard : Form
         AskDuringSetup<DownloadDecision>(complete => ShowDownloadPrompt(question, session.LocalFiles.LastFolder, complete,
             cutsceneOperation?.Token == token), token);
 
-    private bool AskApproval(string heading, string text, CancellationToken token) =>
+    private bool AskApproval(string heading, (string Label, string Value)[] rows, CancellationToken token) =>
         AskDuringSetup<bool>(complete =>
         {
             bool cpu = heading == InstallSession.CpuDecision;
-            Page(heading, text, stage: SetupStage.Tools);
+            Page(heading, "", stage: SetupStage.Tools);
+            var processing = TextGroup(content, "Cutscene processing");
+            foreach (var (label, value) in rows)
+                InstallerText.Row(processing, label, value);
             if (!cpu)
                 AddButton("Consider CPU instead", () => complete(false));
             Primary(cpu ? "Convert with CPU" : "Use NVIDIA", () => complete(true));
@@ -1867,39 +1966,43 @@ internal sealed class InstallWizard : Form
 
     private void Wrap(TableLayoutPanel stack, Label label)
     {
-        label.MaximumSize = WrappedLabelSize();
+        label.MaximumSize = WrappedLabelSize(label.Margin.Horizontal);
         wrapped.Add(label);
         Add(stack, label);
     }
 
-    private Size WrappedLabelSize() =>
-        new(Math.Max(260, ClientSize.Width - layout.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth), 0);
+    private Size WrappedLabelSize(int margin = 0) =>
+        new(Math.Max(1, ClientSize.Width - layout.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - margin), 0);
 
     private void FitLabels()
     {
-        Size available = WrappedLabelSize();
+        layout.SuspendLayout();
+        content.SuspendLayout();
+        layout.MaximumSize = new Size(Math.Max(1, ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0);
         foreach (Label label in wrapped)
-            label.MaximumSize = available;
+            label.MaximumSize = WrappedLabelSize(label.Margin.Horizontal);
+        InstallerText.FitRows(content, WrappedLabelSize().Width);
+        content.ResumeLayout();
+        layout.ResumeLayout();
     }
 
-    private int MinimumDetailsHeight() => !diagnostics.Visible ? 0 : (verbose ? 142 : 48) * DeviceDpi / 96;
+    private static TableLayoutPanel TextGroup(TableLayoutPanel page, string title)
+    {
+        var group = InstallerText.Group(title);
+        Add(page, group);
+        return group;
+    }
 
     private void FitDetailsPanel()
     {
-        int height = MinimumDetailsHeight();
-        if (verbose && diagnostics.Visible)
-        {
-            int occupied = layout.Padding.Vertical + layout.GetRowHeights().Take(3).Sum();
-            height = Math.Max(height, body.ClientSize.Height - occupied - 2);
-        }
-        if (layout.RowStyles[3].Height != height)
-            layout.RowStyles[3].Height = height;
+        int height = !diagnostics.Visible ? 0 : verbose
+            ? Math.Max(142 * DeviceDpi / 96, wizardPage.ClientSize.Height / 3)
+            : Math.Max(Font.Height + 10, 48 * DeviceDpi / 96);
+        if (wizardPage.RowStyles[1].Height != height)
+            wizardPage.RowStyles[1].Height = height;
     }
 
     private int MinimumTextHeight => 120 * DeviceDpi / 96;
-
-    private int TextPanelExtraHeight => longTextPanel is { IsDisposed: false } panel
-        ? Math.Max(0, panel.Height - MinimumTextHeight) : 0;
 
     private void FitTextPanel()
     {
@@ -1911,41 +2014,43 @@ internal sealed class InstallWizard : Form
             panel.Height = height;
     }
 
+    private int RequiredPageHeight()
+    {
+        int natural = layout.Height;
+        if (longTextPanel is { IsDisposed: false } panel)
+        {
+            int width = Math.Max(1, WrappedLabelSize().Width - SystemInformation.VerticalScrollBarWidth - 8);
+            int textHeight = TextRenderer.MeasureText(panel.Text, panel.Font, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix).Height;
+            natural += Math.Max(MinimumTextHeight, textHeight + panel.Font.Height) - panel.Height;
+        }
+        return ClientSize.Height - body.ClientSize.Height + natural + 2;
+    }
+
     private void QueuePageFit()
     {
-        if (!IsHandleCreated || resizeQueued || locationPage != null)
+        if (!IsHandleCreated || resizeQueued)
             return;
         resizeQueued = true;
         BeginInvoke(() =>
         {
             resizeQueued = false;
-            if (IsDisposed || locationPage != null)
+            if (IsDisposed || !Visible)
                 return;
+            if (locationPage is { Visible: true } location)
+            {
+                if (!resizingWindow)
+                    InstallerWindow.ExpandToContent(this, ClientSize.Height - location.ClientSize.Height + location.RequiredPageHeight);
+                return;
+            }
+            FitLabels();
+            FitDetailsPanel();
             layout.PerformLayout();
             wizardPage.PerformLayout();
+            if (!resizingWindow)
+                InstallerWindow.ExpandToContent(this, RequiredPageHeight());
             FitDetailsPanel();
             FitTextPanel();
-            layout.PerformLayout();
-            body.AutoScroll = layout.Height > body.ClientSize.Height + 2;
-            if (WindowState != FormWindowState.Normal)
-                return;
-            Rectangle area = Screen.FromControl(this).WorkingArea;
-            int cap = Math.Max(1, area.Height - 32);
-            int chrome = Height - ClientSize.Height + stages.PreferredSize.Height;
-            int contentWidth = Math.Max(260, body.ClientSize.Width);
-            int naturalBody = Math.Max(layout.Height, layout.GetPreferredSize(new Size(contentWidth, 0)).Height) -
-                (int)layout.RowStyles[3].Height + MinimumDetailsHeight() - TextPanelExtraHeight;
-            int footer = buttons.PreferredSize.Height + (consentBar.Visible ? consentBar.PreferredSize.Height : 0);
-            int minimum = Math.Min(cap, Math.Max(510 * DeviceDpi / 96, naturalBody + footer + chrome + 12));
-            int height = Math.Clamp(Math.Max(Height, minimum), minimum, cap);
-            MinimumSize = new Size(Math.Min(area.Width - 32, 720 * DeviceDpi / 96), minimum);
-            int top = Math.Clamp(Top + (Height - height) / 2, area.Top, Math.Max(area.Top, area.Bottom - height));
-            if (height != Height || top != Top)
-                SetBounds(Left, top, Width, height);
-            FitDetailsPanel();
-            FitTextPanel();
-            body.AutoScroll = layout.Height > body.ClientSize.Height + 2;
-            stageBody.Invalidate(invalidateChildren: true);
         });
     }
 

@@ -17,12 +17,6 @@ internal sealed class InstallAsset
     public long bytes { get; set; }
     public long expandedBytes { get; set; }
 
-    internal string Describe()
-    {
-        return label + "  |  " + InstallFiles.Size(bytes) + Environment.NewLine +
-            "  " + filename + Environment.NewLine + "  " + url + Environment.NewLine + "  SHA-256 " + sha256;
-    }
-
     internal static InstallAsset[] Parse(string text)
     {
         var assets = JsonSerializer.Deserialize<InstallAsset[]>(text);

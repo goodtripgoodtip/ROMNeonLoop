@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Text;
 using System.Threading;
 
 internal sealed class InstallSession
@@ -154,68 +153,81 @@ internal sealed class InstallSession
     internal bool HasUnfinishedCutscenes => conversionInterrupted ||
         MusicPack.Libraries.Any(key => Directory.Exists(Path.Combine(Cutscenes, key)) && !MovieReady(key));
 
-    internal string Review(CancellationToken token)
+    internal sealed record ReviewSection(string Title)
     {
-        var text = new StringBuilder();
-        text.AppendLine("1. Prepare the private game copy");
-        text.AppendLine("  Steam source (read only): " + Steam.Installed);
-        text.AppendLine("  Target: " + Path.Combine(destinationEffects, "bin", "Game", Steam.BuildId));
-        text.AppendLine(CurrentCopy ? "  Reuse the private game copy and stage the current mod files." :
-            "  Stage " + InstallFiles.Size(gameBytes) + " from the installed game before activating the copy.");
-        text.AppendLine("  Copy the overlay, settings, shaders, textures and audio helper. Patch the private game assembly locally.");
-        text.AppendLine("  Available on the destination drive: " + InstallFiles.Size(InstallFiles.Free(destinationEffects)));
-        text.AppendLine("  Downloads: " + Path.Combine(destinationEffects, "bin", "SetupDownloads"));
-        text.AppendLine("  Optional conversion tools and model cache: " + Path.Combine(destinationEffects, "bin", "CutsceneTools"));
+        internal List<(string Label, string Value)> Rows { get; } = [];
+        internal List<ReviewSection> Downloads { get; } = [];
+        internal void Add(string label, string value) => Rows.Add((label, value));
+    }
+
+    internal List<ReviewSection> Review(CancellationToken token)
+    {
+        var game = new ReviewSection("Private game copy");
+        game.Add("Steam source (read only)", Steam.Installed);
+        game.Add("Private game location", Path.Combine(destinationEffects, "bin", "Game", Steam.BuildId));
+        game.Add("Game files", CurrentCopy ? "Reuse the private game copy and stage the current mod files." :
+            "Stage " + InstallFiles.Size(gameBytes) + " from the installed game before activating the copy.");
+        game.Add("Mod files", "Copy the overlay, settings, shaders, textures and audio helper. Patch the private game assembly locally.");
+        game.Add("Free disk space", InstallFiles.Size(InstallFiles.Free(destinationEffects)));
+        game.Add("Download cache", Path.Combine(destinationEffects, "bin", "SetupDownloads"));
         if (!Path.GetDirectoryName(Effects)!.Equals(Path.GetDirectoryName(destinationEffects), StringComparison.OrdinalIgnoreCase))
-            text.AppendLine("  Bring existing NeonLoop data into the selected install folder from " + Path.GetDirectoryName(Effects));
-        text.AppendLine();
-        text.AppendLine("2. Game network privacy");
+            game.Add("Existing data", "Bring existing NeonLoop data into the selected install folder from " + Path.GetDirectoryName(Effects));
+        var privacy = new ReviewSection("Game network privacy");
         if (Easy)
-            text.AppendLine("  Skip the firewall check and keep any existing firewall rules.");
+            privacy.Add("Firewall", "Skip the firewall check and keep any existing firewall rules.");
         else
         {
-            text.AppendLine(Network == "block" ? "  " + NetworkPrivacy.BlockSummary :
-                "  Keep normal network access. Remove NeonLoop's private-copy firewall rules if present, with administrator approval if needed.");
-            text.AppendLine("  Save your choice in " + Path.Combine(destinationEffects, "NetworkChoice.txt"));
+            privacy.Add("Firewall", Network == "block" ? NetworkPrivacy.BlockSummary :
+                "Keep normal network access. Remove NeonLoop's private-copy firewall rules if present, with administrator approval if needed.");
+            privacy.Add("Saved choice", Path.Combine(destinationEffects, "NetworkChoice.txt"));
         }
-        text.AppendLine();
-        text.AppendLine("3. Install selected soundtrack packs");
+        var music = new ReviewSection("Selected soundtracks");
         foreach (var asset in MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true))
-            text.AppendLine("  " + asset.label + (Pack.HasLibrary(asset.key) ? " (already installed)" : " · " + InstallFiles.Size(asset.bytes)));
-        text.AppendLine();
-        text.AppendLine("4. Optional cutscene conversion");
+            music.Add(asset.label, Pack.HasLibrary(asset.key) ? "Already installed" : InstallFiles.Size(asset.bytes));
+        if (music.Rows.Count == 0)
+            music.Add("Packs", "No new soundtracks selected.");
+        var cutscenes = new ReviewSection("Optional cutscene conversion");
+        List<ReviewSection> sections = [game, privacy, music, cutscenes];
         if (Movies.Length == 0)
-            text.AppendLine("  Leave cutscene audio as it is. Selected soundtrack packs still replace music during gameplay.");
+            cutscenes.Add("Cutscene audio", "Keep the original cutscene audio. Selected soundtrack packs still replace music during gameplay.");
         else
         {
             foreach (string library in Movies)
-                text.AppendLine("  " + MusicPack.Name(library) + (MovieReady(library) ? " (already prepared)" : ""));
+                cutscenes.Add(MusicPack.Name(library), MovieReady(library) ? "Already prepared" : "Selected for conversion");
             if (NeedsMovieWork)
             {
-                text.AppendLine("  Python and uv set up local tools. PyTorch and the Bandit model separate dialogue and effects from the original music.");
-                text.AppendLine("  FFmpeg and NeonLoop render cutscene variants with the chosen soundtrack, pitch and audio effects.");
-                text.AppendLine("  Processing happens on this PC. Tools: " + Tools + ". Output: " + Cutscenes + ".");
-                text.AppendLine("  " + ProcessorSummary + " Keep at least 2 GiB free after tools are available. Actual output size varies.");
+                cutscenes.Add("Audio separation", "Python and uv set up local tools. PyTorch and the Bandit model separate dialogue and effects from the original music.");
+                cutscenes.Add("Rendering", "FFmpeg and NeonLoop render cutscene variants locally with the chosen soundtrack, pitch and audio effects.");
+                cutscenes.Add("Tool and model cache", Tools);
+                cutscenes.Add("Output location", Cutscenes);
+                cutscenes.Add("Processing time", ProcessorSummary);
+                cutscenes.Add("Disk space", "Keep at least 2 GiB free after tools are available. Actual output size varies.");
                 var requested = ToolsFor(InstallHardware.Cpu).ToArray();
-                text.AppendLine("  Maximum planned cutscene downloads before reuse or retries: " + InstallFiles.Size(requested.Sum(asset => asset.bytes)));
-                text.AppendLine("  Tool and model download cache: " + Path.Combine(Tools, "Downloads"));
+                cutscenes.Add("Planned downloads", InstallFiles.Size(requested.Sum(asset => asset.bytes)) + " before reuse or retries");
+                cutscenes.Add("Download cache", Path.Combine(Tools, "Downloads"));
                 foreach (InstallAsset asset in requested)
                 {
                     token.ThrowIfCancellationRequested();
                     string save = Path.Combine(Tools, "Downloads", asset.filename);
-                    text.AppendLine(asset.Describe());
+                    var download = new ReviewSection(asset.label);
+                    download.Add("Download size", InstallFiles.Size(asset.bytes));
+                    download.Add("File name", asset.filename);
+                    download.Add("Source URL", asset.url);
+                    download.Add("SHA-256 checksum", asset.sha256);
                     if (File.Exists(save))
-                        text.AppendLine("  Local cache candidate found. Setup verifies it before reuse.");
+                        download.Add("Local copy", "Setup verifies the cached file before reuse.");
+                    cutscenes.Downloads.Add(download);
                 }
             }
         }
-        text.AppendLine();
-        text.AppendLine(IsOfflinePackage || LocalOnly ? "Setup uses embedded and verified local files." :
+        var finish = new ReviewSection("During and after setup");
+        finish.Add("Download approval", IsOfflinePackage || LocalOnly ? "Setup uses embedded and verified local files." :
             Easy ? "Install approves the listed downloads. NVIDIA downloads require a separate choice." :
             "Setup asks for missing downloads in Custom mode.");
-        text.AppendLine("Setup records local progress in " + Path.Combine(destinationEffects, "Install.log") + ".");
-        text.AppendLine("At the end, choose Play Now to start Steam if needed and open the private game, or close the installer.");
-        return text.ToString();
+        finish.Add("Setup log", Path.Combine(destinationEffects, "Install.log"));
+        finish.Add("Play Now", "At the end, choose Play Now to start Steam if needed and open the private game, or close the installer.");
+        sections.Add(finish);
+        return sections;
     }
 
     internal InstallAsset[] ReviewedAssets() => MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true &&
@@ -229,7 +241,7 @@ internal sealed class InstallSession
     internal const string CutscenePurpose = "With a pack alone, the new score plays during gameplay. Optional conversion also mixes the chosen score into cutscenes, preserving the original dialogue and sound effects. Your pitch and effects choices apply to the converted clips.";
     internal const string ProcessingChoices = "A compatible NVIDIA GPU can separate audio much faster using CUDA. Without CUDA, setup can use the CPU, which may take several hours. Both paths render the finished clips separately.";
     internal const string CpuDecision = "Use CPU processing instead?";
-    internal const string CpuWarning = "CUDA acceleration is off, unavailable, or could not finish. If you continue, your CPU separates the cutscene audio. That can take several hours and may slow the game. You can play while setup works or skip conversion. Your chosen soundtrack works during gameplay, and unfinished cutscenes keep their original audio.";
+    internal delegate bool ApproveProcessing(string heading, (string Label, string Value)[] rows, CancellationToken token);
     internal string ProcessorSummary => AllowHardwareCheck
         ? "Setup checks for a compatible NVIDIA GPU and asks before downloading CUDA tools. CUDA can speed up audio separation. If CUDA is unavailable, declined, or fails, setup asks whether to use the slower CPU path."
         : "The NVIDIA check is off. If you approve conversion, your CPU will separate the audio. This can take several hours, especially for multiple soundtracks.";
@@ -252,7 +264,7 @@ internal sealed class InstallSession
 
     internal void Run(Action<string, string, int, int> step, InstallProgress progress,
         Func<GameInstaller.DownloadQuestion, CancellationToken, GameInstaller.DownloadDecision> ask,
-        Func<string, string, CancellationToken, bool> approve, Action<CutsceneUpdate> timing,
+        ApproveProcessing approve, Action<CutsceneUpdate> timing,
         CancellationToken token, CancellationToken cutsceneToken)
     {
         results.Clear();
@@ -304,10 +316,15 @@ internal sealed class InstallSession
             if (cpuApproved)
                 return true;
             long bytes = DownloadsNeeded(ToolsFor(InstallHardware.Cpu)).Sum(asset => asset.bytes);
-            string download = bytes > 0 && !LocalOnly && !offline
-                ? " Setup may still need up to " + InstallFiles.Size(bytes) + " for the CPU tools."
-                : "";
-            cpuApproved = approve(CpuDecision, CpuWarning + download, cutsceneToken);
+            List<(string, string)> rows =
+            [
+                ("Why CPU", "CUDA acceleration is off, unavailable, or could not finish."),
+                ("Processing time", "Your CPU separates cutscene audio. This can take several hours and may slow the game."),
+                ("Play or skip", "You can play while setup works or skip conversion. Your chosen soundtrack works during gameplay, and unfinished cutscenes keep their original audio.")
+            ];
+            if (bytes > 0 && !LocalOnly && !offline)
+                rows.Add(("Tool downloads", "Setup may still need up to " + InstallFiles.Size(bytes) + " for the CPU tools."));
+            cpuApproved = approve(CpuDecision, rows.ToArray(), cutsceneToken);
             if (cpuApproved)
                 InstallFiles.EnsureSpace(Effects, MovieSpace(InstallHardware.Cpu), "prepare CPU cutscenes");
             return cpuApproved;
@@ -381,7 +398,7 @@ internal sealed class InstallSession
 
     private long MovieSpace(string backend) => RequiredAssetSpace(ToolsFor(backend)) + CutsceneReserve * (1 + Movies.Length);
 
-    private string ChooseMovieBackend(Func<string, string, CancellationToken, bool> approve,
+    private string ChooseMovieBackend(ApproveProcessing approve,
         List<InstallAsset> approved, InstallProgress progress, CancellationToken token)
     {
         string backend = InstallHardware.Choose(AllowHardwareCheck, progress, token);
@@ -397,7 +414,12 @@ internal sealed class InstallSession
         long download = needed.Sum(asset => asset.bytes);
         string prompt = download == 0 ? "Setup can reuse the local NVIDIA CUDA tools." :
             $"Download {InstallFiles.Size(download)} for the NVIDIA CUDA edition of PyTorch.";
-        if (!approve("Use NVIDIA CUDA acceleration?", prompt + " CUDA can separate audio much faster on your GPU. Rendering the finished clips is a separate stage. You can also use the CPU or skip conversion.", token))
+        if (!approve("Use NVIDIA CUDA acceleration?",
+            [
+                ("CUDA tools", prompt),
+                ("Processing time", "CUDA can separate audio much faster on your GPU. Rendering the finished clips is a separate stage."),
+                ("Other choices", "You can also use the CPU or skip conversion.")
+            ], token))
             return InstallHardware.Cpu;
         approved.AddRange(needed);
         return backend;
