@@ -4,7 +4,7 @@ A free Windows mod for **2064: Read Only Memories** on Steam. Explore with clear
 
 NeonLoop is an unofficial fan mod built with custom mod code. The downloads contain zero original game assets or code. Setup requires your Steam copy of 2064: Read Only Memories and applies the mod locally.
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/NeonLoop-Setup.exe)** · [Optional music packs](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/tag/v0.6.10)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe)** · [Optional music packs](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/tag/v0.6.11)
 
 [Start playing](#start-playing) · [Gameplay and accessibility](#gameplay-and-accessibility) · [Graphics and window controls](#graphics-and-window-controls) · [Soundtracks](#a-soundtrack-that-follows-the-story) · [Setup help](#setup-help)
 
@@ -24,7 +24,7 @@ Press **F8** to show or hide hotspot hints. Hover over an object to see its avai
 
 ![In-game dialogue and the F10 accessibility and conversation controls.](Screenshots/Showcase-Dialogue.png)
 
-![The F10 Gameplay tab with save recovery, exploration, and puzzle assists.](Screenshots/Showcase-Assists.png)
+![The F10 Gameplay tab with exploration and puzzle assists.](Screenshots/Showcase-Assists.png)
 
 Review conversation history, track dialogue choices, and get optional help with puzzles. Use F10 to choose which changes you want.
 
@@ -78,18 +78,20 @@ Choose **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack map
 <details>
 <summary>Music pack downloads and troubleshooting</summary>
 
+After you approve a download, setup retries connection problems up to five attempts with seven seconds between tries. If the connection still fails, allow the request if your firewall asks, then select **Retry download**. You can also use a verified local copy.
+
 Easy Install preselects Dark Synthwave. See the [soundtrack overview](#a-soundtrack-that-follows-the-story) and [track-by-track credits](GitSource/Effects/Vendor/Notices/Soundtracks.md). Clear that selection to keep the original music. To add a downloaded music pack later, leave it zipped and choose **Get music packs → Add a downloaded pack** in the launcher.
 
-- [Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_dark_synthwave.zip) · Karl Casey @ [White Bat Audio](https://whitebataudio.com/)
-- [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_cinematic_sci_fi.zip) · [Scott Buckley](https://www.scottbuckley.com.au/library/)
-- [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_noir_jazz.zip) · Kevin MacLeod, [Incompetech music catalog](https://www.incompetech.com/music/royalty-free/music.html)
+- [Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_dark_synthwave.zip) · Karl Casey @ [White Bat Audio](https://whitebataudio.com/)
+- [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_cinematic_sci_fi.zip) · [Scott Buckley](https://www.scottbuckley.com.au/library/)
+- [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_noir_jazz.zip) · Kevin MacLeod, [Incompetech music catalog](https://www.incompetech.com/music/royalty-free/music.html)
 
 Cutscene conversion is optional and off by default. A compatible NVIDIA GPU can speed up audio separation with CUDA. If you choose CPU processing, it can take several hours. Once the game and soundtrack are ready, you can play during conversion, skip it, or resume it later.
 
 - If setup can’t find the game, use **Manage → Browse local files** in Steam to find the folder, then choose it in NeonLoop’s **Find game** screen.
 - **Manage downloads and tools** in Setup options shows which setup files you can remove to free space. For new installs, those files and the private game copy are in the **Data** folder inside NeonLoop.
 - Run **Uninstall NeonLoop** from the install folder or use **Setup options** in the launcher. Your Steam copy and saves stay in place.
-- Windows may flag the unsigned installer as unfamiliar. Use the official release link. [SHA-256 checksums](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/SHA256SUMS.txt)
+- Windows may flag the unsigned installer as unfamiliar. Use the official release link. [SHA-256 checksums](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/SHA256SUMS.txt)
 
 </details>
 
