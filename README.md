@@ -4,7 +4,7 @@
 
 **21 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
 
 Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own Steam copy. The download contains no original game files.
 
@@ -15,7 +15,7 @@ Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own St
 ## Start playing
 
 1. Install **2064: Read Only Memories** through Steam and close the game.
-2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
+2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
 3. In the game, press **F10** to open or close NeonLoop’s **Gameplay**, **Effects**, and **Music** menu.
 
 ## Gameplay and accessibility
