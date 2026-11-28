@@ -1,6 +1,6 @@
 # NeonLoop
 
-A free Windows mod for **2064: Read Only Memories** on Steam. Change the look, make the text easier to read, and choose a different soundtrack while you play.
+A free Windows mod for **2064: Read Only Memories** on Steam. Explore with clearer hotspot hints, see which actions you’ve already tried, and read dialogue in a cleaner font. You can also change the look and play with a soundtrack that responds to the scene.
 
 NeonLoop is an unofficial fan mod built with custom mod code. The downloads contain zero original game assets or code. Setup requires your Steam copy of 2064: Read Only Memories and applies the mod locally.
 
@@ -14,23 +14,25 @@ NeonLoop is an unofficial fan mod built with custom mod code. The downloads cont
 2. Open **NeonLoop-Setup.exe** and follow the wizard. Select **Play Now** when it finishes.
 3. Press **F10** in the game to open the NeonLoop menu. Press it again to return to the game.
 
-## See what you can change
+## Gameplay and accessibility
+
+![F8 hotspot hints and action icons show what you can interact with in the apartment.](Screenshots/Showcase-Gameplay.png)
+
+Hover over a hotspot to see its actions. A hollow diamond means you haven’t tried that action. An amber replay arrow marks an action you’ve tried. A mint check marks an action whose known branches you’ve covered. You can still repeat any available action.
+
+![In-game dialogue and the F10 accessibility and conversation controls.](Screenshots/Showcase-Dialogue.png)
+
+![The F10 Gameplay tab with save recovery, exploration, and puzzle assists.](Screenshots/Showcase-Assists.png)
+
+Review conversation history, track dialogue choices, and get optional help with puzzles. Use F10 to choose which changes you want.
+
+## Graphics and window controls
 
 ![The original pixel art beside Midnight Noir in black and white, Magenta Afterglow in pink, and Amber Film in sepia.](Screenshots/Showcase-Looks-Color.png)
 
 ![The same room with Arcade Tube scanlines, Electric Bloom, Ink and Paper shading, and Etched Relief.](Screenshots/Showcase-Looks-Style.png)
 
 ![The F10 Effects tab shows presets and sliders. Combine filters and save your favorite look.](Screenshots/Showcase-Effects.png)
-
-![F8 hotspot hints and action icons show what you can interact with in the apartment.](Screenshots/Showcase-Gameplay.png)
-
-Hover over a hotspot to see its actions. An amber replay badge means you tried the action. A mint check means you covered its known branches. You can still repeat either action.
-
-![In-game dialogue and the F10 accessibility and conversation controls.](Screenshots/Showcase-Dialogue.png)
-
-![The F10 Gameplay tab with save recovery, exploration, and puzzle assists.](Screenshots/Showcase-Assists.png)
-
-![The F10 Music tab shows the original soundtrack, three optional packs, pitch, and music effects.](Screenshots/Showcase-Music.png)
 
 ![NeonLoop in a resizable window and in borderless fullscreen. Press Alt+Enter to switch.](Screenshots/Showcase-Window.png)
 
@@ -59,6 +61,16 @@ These are real game captures. Each row shows one filter by itself at 25% and 100
 
 </details>
 
+## A soundtrack that follows the story
+
+Choose **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack maps replacement cues to the moods of the game’s locations and story beats, so a quiet conversation, a club, and a chase each have their own sound.
+
+- **Gameplay cues change as they play.** Each cue has its own pitch range and effects profile. Pitch can shift slightly as a cue starts and drifts through a loop. Reverb, echo, filtering, and stereo width help it fit the scene. At selected dialogue moments, NeonLoop also adjusts when a cue starts or briefly changes its pitch and space.
+- **Optional cutscene remixes carry your chosen score into the videos.** Setup builds the mixes locally from your Steam copy, preserving dialogue and sound effects. It prepares plain, pitch-only, effects-only, and combined versions so your F10 music settings also apply to the converted clips.
+- **Choose how much changes.** Switch packs or return to the original soundtrack in **F10 → Music**. Music pitch and effects have separate toggles.
+
+![The F10 Music tab shows the original soundtrack, three optional packs, pitch, and music effects.](Screenshots/Showcase-Music.png)
+
 <details>
 <summary>Music packs and setup help</summary>
 
@@ -68,7 +80,7 @@ Easy Install preselects Dark Synthwave. Clear that selection to keep the origina
 - [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_cinematic_sci_fi.zip) · [Scott Buckley](https://www.scottbuckley.com.au/library/)
 - [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_noir_jazz.zip) · Kevin MacLeod, [Incompetech music catalog](https://www.incompetech.com/music/royalty-free/music.html)
 
-Select a soundtrack in **F10 → Music**. Setup can also remix cutscenes using your Steam copy. That takes longer and can resume if interrupted.
+Cutscene conversion can take hours on a CPU. You can play while setup works, skip conversion, or resume it later.
 
 - If setup can’t find the game, use **Manage → Browse local files** in Steam to find the folder, then choose it in NeonLoop’s **Find game** screen.
 - **Manage downloads and tools** in Setup options shows which setup files you can remove to free space. For new installs, those files and the private game copy are in the **Data** folder inside NeonLoop.
