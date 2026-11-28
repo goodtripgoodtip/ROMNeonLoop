@@ -14,6 +14,7 @@ internal static class ManagedInstall
     private const string RuntimeDirectory = "Data";
     private const string UninstallShortcut = "Uninstall NeonLoop.lnk";
     internal const string CopyArgument = "--install-payload";
+    internal const string UpgradeArgument = "--upgrade-payload";
     internal const string RemoveArgument = "--remove-neonloop";
     internal const string RemoveFilesArgument = "--remove-neonloop-files";
     internal const string UninstallArgument = "--uninstall";
@@ -297,6 +298,75 @@ internal static class ManagedInstall
         return target;
     }
 
+    internal static void RefreshForUpgrade(string folder, string runtime, CancellationToken token, Action<string> prepareGame)
+    {
+        string source = Path.Combine(folder, "Effects");
+        string target = Path.Combine(runtime, "Effects");
+        var changed = Files.Tree(source, token).Where(item => !item.Directory)
+            .Select(item => Path.GetRelativePath(source, item.Path))
+            .Where(name => name is not ("Profiles.json" or "ReShade.ini" or "MusicLibrary.txt") ||
+                !File.Exists(Files.Under(target, name)))
+            .Select(name => Files.Under(target, name))
+            .Append(Path.Combine(runtime, "payload-version")).Append(Path.Combine(target, "NetworkChoice.txt"));
+        WithUpgradeRollback(runtime, changed, token,
+            () => prepareGame(PrepareEffects(folder, refresh: true, runtimeOverride: runtime)));
+    }
+
+    internal static void WithUpgradeRollback(string root, IEnumerable<string> paths, CancellationToken token, Action apply)
+    {
+        string backup = Path.Combine(root, "upgrade.previous-" + Guid.NewGuid().ToString("N"));
+        var changes = new List<(string Path, string Copy)>();
+        bool recoverable = true;
+        try
+        {
+            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                Files.CheckNoLinks(path);
+                string copy = null;
+                if (File.Exists(path))
+                {
+                    copy = Files.Under(backup, Path.GetRelativePath(root, path));
+                    InstallFiles.Copy(new FileInfo(path), copy, null, token);
+                }
+                changes.Add((path, copy));
+            }
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                apply();
+            }
+            catch (Exception error)
+            {
+                var failures = new List<Exception> { error };
+                foreach (var change in changes)
+                {
+                    try
+                    {
+                        if (change.Copy == null)
+                        {
+                            if (File.Exists(change.Path))
+                                File.Delete(change.Path);
+                        }
+                        else
+                            InstallFiles.Copy(new FileInfo(change.Copy), change.Path, null, CancellationToken.None);
+                    }
+                    catch (Exception restoreError) { failures.Add(restoreError); }
+                }
+                if (failures.Count > 1)
+                {
+                    recoverable = false;
+                    throw new AggregateException("Setup could not restore every file. The backup is in " + backup, failures);
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            if (recoverable)
+                InstallFiles.ClearRetiredFolder(backup);
+        }
+    }
+
     internal static int RunProcess(string executable, bool elevate, params string[] args)
     {
         var start = new ProcessStartInfo(executable) { UseShellExecute = true };
@@ -346,6 +416,24 @@ internal static class ManagedInstall
     {
         WithShortcut(folder, Environment.SpecialFolder.DesktopDirectory, desktop);
         WithShortcut(folder, Environment.SpecialFolder.Programs, startMenu);
+    }
+
+    internal static bool HasShortcut(string folder, Environment.SpecialFolder special)
+    {
+        string directory = Environment.GetFolderPath(special);
+        if (string.IsNullOrEmpty(directory))
+            return false;
+        string path = Path.Combine(directory, "NeonLoop.lnk");
+        if (!File.Exists(path))
+            return false;
+        try
+        {
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)!;
+            dynamic shell = Activator.CreateInstance(shellType)!;
+            dynamic link = shell.CreateShortcut(path);
+            return SamePath((string)link.TargetPath, Path.Combine(folder, Launcher));
+        }
+        catch (System.Runtime.InteropServices.COMException) { return false; }
     }
 
     internal static void SaveUninstallShortcut(string folder)

@@ -265,7 +265,7 @@ internal sealed class InstallSession
     internal void Run(Action<string, string, int, int> step, InstallProgress progress,
         Func<GameInstaller.DownloadQuestion, CancellationToken, GameInstaller.DownloadDecision> ask,
         ApproveProcessing approve, Action<CutsceneUpdate> timing,
-        CancellationToken token, CancellationToken cutsceneToken)
+        CancellationToken token, CancellationToken cutsceneToken, bool preserveNetwork = false)
     {
         results.Clear();
         EffectsLauncher.CheckNoGame();
@@ -283,7 +283,7 @@ internal sealed class InstallSession
         stages.Add(new KeyValuePair<string, Action>("Getting the game ready…", () => PrepareCopy(progress, token)));
         stages.Add(new KeyValuePair<string, Action>("Finishing setup…", () =>
         {
-            if (Easy)
+            if (Easy || preserveNetwork)
             {
                 if (NetworkPrivacy.ReadChoice(Effects) == null)
                     InstallFiles.WriteText(Path.Combine(Effects, "NetworkChoice.txt"), "allow");
@@ -430,7 +430,7 @@ internal sealed class InstallSession
         string choice = Path.Combine(Effects, "MusicLibrary.txt");
         var installed = Request.Libraries.Where(Pack.HasLibrary).ToArray();
         string current = File.Exists(choice) ? File.ReadLines(choice).FirstOrDefault()?.Trim() : null;
-        if (preserve && (current == "original" || installed.Contains(current)))
+        if (preserve && (current == "original" || !string.IsNullOrEmpty(current) && Pack.HasLibrary(current)))
             return;
         InstallFiles.WriteText(choice, installed.FirstOrDefault() ?? "original");
     }
@@ -474,6 +474,36 @@ internal sealed class InstallSession
         return true;
     }
 
+    internal void UpgradeBase(InstallProgress progress, CancellationToken token)
+    {
+        if (NetworkPrivacy.ReadChoice(Effects) == null)
+            InstallFiles.WriteText(Path.Combine(Effects, "NetworkChoice.txt"), "allow");
+        if (CurrentCopy)
+            RefreshPrivateCopy(progress, token);
+        else
+            PrepareCopy(progress, token);
+        Ready = true;
+    }
+
+    private void RefreshPrivateCopy(InstallProgress progress, CancellationToken token)
+    {
+        string work = GameFolder + ".upgrade-" + Guid.NewGuid().ToString("N") + ".installing";
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(work, "ROM_Data", "Managed"));
+            StageMod(work, progress, token);
+            var files = InstallFiles.Tree(work, token).Select(file =>
+                (Source: file, Target: GameInstaller.InstallFiles.Under(GameFolder, Path.GetRelativePath(work, file.FullName)))).ToArray();
+            ManagedInstall.WithUpgradeRollback(GameFolder, files.Select(file => file.Target), token, () =>
+            {
+                foreach (var file in files)
+                    InstallFiles.Copy(file.Source, file.Target, null, token);
+            });
+            ResultsLine("Updated the existing private game copy.", progress);
+        }
+        finally { InstallFiles.ClearOwnedFolder(work); }
+    }
+
     private void PrepareCopy(InstallProgress progress, CancellationToken token)
     {
         bool reuse = CurrentCopy && Pack.IsStaged(GameFolder);
@@ -505,18 +535,7 @@ internal sealed class InstallSession
                     copied += file.Length;
                 }
             }
-            progress("Staging ReShade, NeonLoop, shaders, and textures in " + work, 0, 0);
-            string runtime = Path.Combine(Effects, "bin", "Runtime");
-            StageFile(Path.Combine(runtime, "dxgi.dll"), work, progress, token);
-            StageFile(Path.Combine(runtime, "ROMEffects.addon64"), work, progress, token);
-            StageFile(Path.Combine(Effects, "ReShade.ini"), work, progress, token);
-            token.ThrowIfCancellationRequested();
-            InstallFiles.WriteText(Path.Combine(work, "steam_appid.txt"), SteamGame.AppId + Environment.NewLine);
-            StageFolder(Path.Combine(Effects, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
-            StageFolder(Path.Combine(runtime, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
-            StageFolder(Path.Combine(runtime, "Textures"), Path.Combine(work, "ROMTextures"), progress, token);
-            progress("Preparing the audio helper and patching only the private managed assembly in " + work, 0, 0);
-            Pack.Stage(Steam.Installed, work);
+            StageMod(work, progress, token);
             token.ThrowIfCancellationRequested();
             if (!reuse)
             {
@@ -529,6 +548,21 @@ internal sealed class InstallSession
         finally { if (!reuse) InstallFiles.ClearOwnedFolder(staging); }
     }
 
+    private void StageMod(string work, InstallProgress progress, CancellationToken token)
+    {
+        progress("Staging ReShade, NeonLoop, shaders, and textures in " + work, 0, 0);
+        string runtime = Path.Combine(Effects, "bin", "Runtime");
+        StageFile(Path.Combine(runtime, "dxgi.dll"), work, progress, token);
+        StageFile(Path.Combine(runtime, "ROMEffects.addon64"), work, progress, token);
+        StageFile(Path.Combine(Effects, "ReShade.ini"), work, progress, token);
+        token.ThrowIfCancellationRequested();
+        InstallFiles.WriteText(Path.Combine(work, "steam_appid.txt"), SteamGame.AppId + Environment.NewLine);
+        StageFolder(Path.Combine(Effects, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
+        StageFolder(Path.Combine(runtime, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
+        StageFolder(Path.Combine(runtime, "Textures"), Path.Combine(work, "ROMTextures"), progress, token);
+        progress("Preparing the audio helper and patching only the private managed assembly in " + work, 0, 0);
+        Pack.Stage(Steam.Installed, work);
+    }
     private static void StageFolder(string from, string to, InstallProgress progress, CancellationToken token)
     {
         foreach (FileInfo file in InstallFiles.Tree(from, token))

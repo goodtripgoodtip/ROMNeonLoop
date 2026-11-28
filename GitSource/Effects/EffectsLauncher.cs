@@ -60,6 +60,15 @@ internal static class EffectsLauncher
                         SetupPackage.Extract(package, folder, args[2].Length == 0 ? null : args[2]);
                         return 0;
                     }
+                    if (args.Length == 4 && args[0] == ManagedInstall.UpgradeArgument)
+                    {
+                        string folder = ManagedInstall.Validate(args[1]);
+                        if (!ManagedInstall.CanElevate(folder))
+                            return 1;
+                        SteamGame game = SetupPackage.VerifySteam(package, args[3]);
+                        SetupPackage.Upgrade(package, folder, args[2], game, (_, _, _) => { }, CancellationToken.None);
+                        return 0;
+                    }
                     InitializeInstallerUi();
                     using var wizard = new InstallWizard(Effects, package: package);
                     RunWizard(wizard);

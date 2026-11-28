@@ -20,7 +20,9 @@ internal sealed class SetupPackage : UserControl
     private readonly Button uninstall = new() { Text = "Uninstall", AutoSize = true, Visible = false };
     private readonly Button cancel = new() { Text = "Cancel", AutoSize = true };
     private readonly Button back = new() { Text = "Back", AutoSize = true, Visible = false };
-    private readonly Func<string, bool, bool, SteamGame, string, Task> onPrepared;
+    private readonly Func<string, bool, bool, SteamGame, string, bool, Task> onPrepared;
+    private readonly string packageVersion;
+    private readonly LinkLabel customize = new() { Text = "Customize upgrade", AutoSize = true, Visible = false };
     private string selectedGameFolder;
     private bool working;
     internal bool Busy => working;
@@ -117,7 +119,7 @@ internal sealed class SetupPackage : UserControl
         }
     }
 
-    private static string PackageVersion(ZipArchive package)
+    internal static string PackageVersion(ZipArchive package)
     {
         var marker = package.GetEntry(ManagedInstall.Marker) ?? throw new InvalidDataException("Download NeonLoop again. This copy is incomplete.");
         using var reader = new StreamReader(marker.Open());
@@ -127,14 +129,15 @@ internal sealed class SetupPackage : UserControl
         return version;
     }
 
-    internal SetupPackage(ZipArchive package, Func<string, bool, bool, SteamGame, string, Task> onPrepared, Action<string> onUninstall,
+    internal SetupPackage(ZipArchive package, Func<string, bool, bool, SteamGame, string, bool, Task> onPrepared, Action<string> onUninstall,
         string initialFolder = null, Action goBack = null, bool createDesktop = true, bool createStartMenu = true)
     {
         this.package = package;
         this.onPrepared = onPrepared;
         desktop.Checked = createDesktop;
         startMenu.Checked = createStartMenu;
-        _ = PackageVersion(package);
+        packageVersion = PackageVersion(package);
+        InstallerTheme.Apply(customize);
         Font = new Font("Segoe UI", 11);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -156,7 +159,7 @@ internal sealed class SetupPackage : UserControl
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(shell);
         var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 12,
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 13,
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(54, 40, 54, 0) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -208,6 +211,7 @@ internal sealed class SetupPackage : UserControl
         var locate = new LinkLabel { Text = "Choose Steam game folder…", AutoSize = true };
         InstallerTheme.Apply(locate);
         AddWide(layout, locate, 11);
+        AddWide(layout, customize, 12);
         install.MinimumSize = new Size(144, 46);
         install.Margin = Padding.Empty;
         var actions = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2,
@@ -278,8 +282,9 @@ internal sealed class SetupPackage : UserControl
         }, false);
         install.Click += async (_, _) =>
         {
-            await InstallAsync(() => locate.Visible = true);
+            await InstallAsync(() => locate.Visible = true, false);
         };
+        customize.LinkClicked += async (_, _) => await InstallAsync(() => locate.Visible = true, true);
         uninstall.Click += (_, _) =>
         {
             if (ManagedInstall.ExistingFolder(folder.Text) is { } existing)
@@ -361,24 +366,45 @@ internal sealed class SetupPackage : UserControl
     {
         string existing = ManagedInstall.ExistingFolder(folder.Text);
         uninstall.Visible = existing != null;
-        install.Text = existing == null ? "Continue" : "Reinstall";
+        string installed = existing == null ? null : ManagedInstall.ReadVersion(existing);
+        bool newer = IsUpgrade(installed, packageVersion);
+        bool older = IsUpgrade(packageVersion, installed);
+        customize.Visible = newer;
+        desktop.Visible = startMenu.Visible = !newer;
+        install.Enabled = !older && !working;
+        install.Text = existing == null ? "Continue" : newer ? "Upgrade in place" : "Reinstall";
         status.Text = existing == null ? "" :
-            $"NeonLoop {ManagedInstall.ReadVersion(existing)} is already installed here. Reinstall keeps your music and settings.";
+            newer ? $"Upgrade NeonLoop {installed} to {packageVersion} and keep your current setup." :
+            older ? $"NeonLoop {installed} is newer than this installer. Use that version or a newer installer." :
+            $"NeonLoop {installed} is already installed here. Reinstall keeps your music and settings.";
     }
 
-    private async Task InstallAsync(Action offerGamePicker)
+    internal static bool IsUpgrade(string installed, string incoming)
+    {
+        if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(incoming))
+            return false;
+        string[] oldParts = installed[1..].Split('-', 2);
+        string[] newParts = incoming[1..].Split('-', 2);
+        return Version.TryParse(oldParts[0], out var oldVersion) && Version.TryParse(newParts[0], out var newVersion) &&
+            (newVersion > oldVersion || newVersion == oldVersion && oldParts.Length == 2 && newParts.Length == 1);
+    }
+
+    private async Task InstallAsync(Action offerGamePicker, bool customizeUpgrade)
     {
         working = true;
         install.Enabled = uninstall.Enabled = browse.Enabled = folder.Enabled = desktop.Enabled = startMenu.Enabled =
             back.Enabled = cancel.Enabled = false;
         status.Text = "Looking for 2064: Read Only Memories in Steam…";
         status.Visible = true;
+        customize.Enabled = false;
         progress.Style = ProgressBarStyle.Marquee;
         progress.Visible = true;
         try
         {
             string destination = ManagedInstall.Validate(folder.Text.Trim());
             string previous = ManagedInstall.ReadVersion(destination);
+            if (IsUpgrade(packageVersion, previous))
+                throw new IOException("Use an installer at least as new as your installed version.");
             if (previous == null && ManagedInstall.IsProtectedLocation(destination))
                 throw new IOException("Choose a folder you can write to without administrator access. NeonLoop saves its game data and settings there.");
             ValidateExisting(destination, previous);
@@ -394,7 +420,7 @@ internal sealed class SetupPackage : UserControl
                 throw;
             }
             ManagedInstall.ReviewRuntime(destination, game.Installed);
-            await onPrepared(destination, desktop.Checked, startMenu.Checked, game, previous);
+            await onPrepared(destination, desktop.Checked, startMenu.Checked, game, previous, customizeUpgrade);
         }
         catch (Win32Exception error) when (ManagedInstall.WasDeclined(error))
         {
@@ -415,6 +441,7 @@ internal sealed class SetupPackage : UserControl
                     back.Enabled = cancel.Enabled = true;
                 progress.Visible = false;
                 progress.Style = ProgressBarStyle.Blocks;
+                customize.Enabled = true;
             }
         }
     }
@@ -439,7 +466,8 @@ internal sealed class SetupPackage : UserControl
         return SteamGame.FindSupported(seal, selected);
     }
 
-    internal static void Extract(ZipArchive package, string destination, string expectedVersion, IProgress<int> progress = null)
+    internal static void Extract(ZipArchive package, string destination, string expectedVersion, IProgress<int> progress = null,
+        Action prepareUpgrade = null)
     {
         destination = ManagedInstall.Validate(destination);
         _ = PackageVersion(package);
@@ -451,7 +479,7 @@ internal sealed class SetupPackage : UserControl
             EffectsLauncher.CheckNoGame();
             ValidateExisting(destination, expectedVersion);
             InstallFiles.EnsureSpace(destination, PayloadEntries(package).Sum(entry => entry.Length), "copy NeonLoop");
-            Publish(package, destination, expectedVersion, progress);
+            Publish(package, destination, expectedVersion, progress, prepareUpgrade);
         }
         finally
         {
@@ -468,7 +496,8 @@ internal sealed class SetupPackage : UserControl
             throw new IOException("Choose a new or empty folder to keep the files already here.");
     }
 
-    private static void Publish(ZipArchive package, string destination, string previous, IProgress<int> progress)
+    private static void Publish(ZipArchive package, string destination, string previous, IProgress<int> progress,
+        Action prepareUpgrade)
     {
         string staging = destination + ".setup-" + Guid.NewGuid().ToString("N");
         string backup = destination + ".previous-" + Guid.NewGuid().ToString("N");
@@ -510,15 +539,24 @@ internal sealed class SetupPackage : UserControl
                 Directory.Move(destination, backup);
             else if (Directory.Exists(destination))
                 Directory.Delete(destination);
+            bool placed = false;
+            bool dataMoved = false;
             try
             {
                 Directory.Move(staging, destination);
+                placed = true;
                 if (hasData)
+                {
                     Directory.Move(backedUpData, centralData);
+                    dataMoved = true;
+                }
+                prepareUpgrade?.Invoke();
             }
             catch
             {
-                if (Directory.Exists(destination) && !Directory.Exists(staging))
+                if (dataMoved)
+                    Directory.Move(centralData, backedUpData);
+                if (placed)
                     Directory.Move(destination, staging);
                 if (Directory.Exists(backup) && !Directory.Exists(destination))
                     Directory.Move(backup, destination);
@@ -556,6 +594,25 @@ internal sealed class SetupPackage : UserControl
                 catch (UnauthorizedAccessException) { }
             }
         }
+    }
+
+    internal static InstallSession Upgrade(ZipArchive package, string folder, string previous, SteamGame game,
+        InstallProgress progress, CancellationToken token)
+    {
+        if (!IsUpgrade(previous, PackageVersion(package)))
+            throw new IOException("Choose an installer version newer than your current installation.");
+        string runtime = ManagedInstall.RuntimeFolder(folder);
+        GameInstaller.InstallFiles.RequireSeparate(runtime, game.Installed);
+        InstallSession refreshed = null;
+        Extract(package, folder, previous, prepareUpgrade: () =>
+        {
+            ManagedInstall.RefreshForUpgrade(folder, runtime, token, effects =>
+            {
+                refreshed = new InstallSession(effects, null, progress, token, verifiedGame: game);
+                refreshed.UpgradeBase(progress, token);
+            });
+        });
+        return refreshed;
     }
 
     private static string[] PreserveLocalFiles(string destination, string staging, string data)

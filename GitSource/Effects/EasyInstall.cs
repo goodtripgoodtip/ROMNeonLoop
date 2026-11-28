@@ -149,7 +149,7 @@ internal static class GameplayInstallSettings
     [
         ("Dialogue", 0, "Skip only dialogue already read"), ("Dialogue", 1, "Reveal full lines instantly"),
         ("Dialogue", 2, "Conversation history"), ("Accessibility", 22, "Use readable in-game font"),
-        ("Accessibility", 11, "Larger dialogue choices"), ("Controls", 8, "Keep the exploration pointer visible"),
+        ("Controls", 8, "Keep the exploration pointer visible"),
         ("Controls", 10, "One-click selection in supported menus"),
         ("Saves", 6, "Keep three recovery copies per save slot"), ("Saves", 12, "Preview the Continue destination"),
         ("Saves", 16, "Show when a save finishes or fails"),

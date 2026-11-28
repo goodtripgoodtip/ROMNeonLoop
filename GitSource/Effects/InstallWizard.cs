@@ -77,6 +77,9 @@ internal sealed class InstallWizard : Form
     private bool resizingWindow;
     private TextBox? longTextPanel;
     private bool pendingPayload;
+    private bool upgradingPackage;
+    private bool quickUpgrade;
+    private bool resumeSavedSetup;
     private bool payloadExtracted;
     private string expectedVersion;
     private bool cleanupOffered;
@@ -297,10 +300,16 @@ internal sealed class InstallWizard : Form
         Primary("Close", Close);
     }
 
-    private async Task OpenPackagedInstallAsync(string destination, bool desktop, bool startMenu, SteamGame game, string installedVersion)
+    private async Task OpenPackagedInstallAsync(string destination, bool desktop, bool startMenu, SteamGame game, string installedVersion,
+        bool customizeUpgrade)
     {
+        upgradingPackage = SetupPackage.IsUpgrade(installedVersion, SetupPackage.PackageVersion(setupArchive));
+        quickUpgrade = upgradingPackage && !customizeUpgrade;
+        resumeSavedSetup = false;
         string target = Path.Combine(ManagedInstall.PreviewRuntime(destination), "Effects");
         string previous = installedVersion == null ? target : Path.Combine(ManagedInstall.RuntimeFolder(destination), "Effects");
+        if (upgradingPackage)
+            target = previous;
         if (!Directory.Exists(previous))
             previous = target;
         var preview = await Task.Run(() => new InstallSession(previous, null, Report, CancellationToken.None, setupArchive, game, target)
@@ -322,15 +331,27 @@ internal sealed class InstallWizard : Form
         pendingPayload = true;
         payloadExtracted = false;
         managed = true;
-        desktopShortcut = desktop;
-        startMenuShortcut = startMenu;
-        shortcutsPending = true;
+        desktopShortcut = upgradingPackage ? ManagedInstall.HasShortcut(destination, Environment.SpecialFolder.DesktopDirectory) : desktop;
+        startMenuShortcut = upgradingPackage ? ManagedInstall.HasShortcut(destination, Environment.SpecialFolder.Programs) : startMenu;
+        shortcutsPending = !upgradingPackage || customizeUpgrade;
         Rectangle area = Screen.FromControl(this).WorkingArea;
         MinimumSize = new Size(Math.Min(area.Width - 32, 720 * DeviceDpi / 96),
             Math.Min(area.Height - 32, 510 * DeviceDpi / 96));
         locationPage.Dispose();
         locationPage = null;
-        if (!IsDisposed)
+        if (IsDisposed)
+            return;
+        if (quickUpgrade)
+            ReviewUpgrade();
+        else if (customizeUpgrade && upgradingPackage)
+        {
+            custom = true;
+            localOnly = preview.Request?.Offline == true;
+            customPacks = preview.InstalledLibraries.Union(preview.Request?.Libraries ?? []).ToArray();
+            customMovies = (preview.Request?.Movies ?? []).Union(preview.InstalledLibraries.Where(preview.MovieReady)).ToArray();
+            Home(showSetup: true);
+        }
+        else
             await ReviewAsync();
     }
 
@@ -350,6 +371,11 @@ internal sealed class InstallWizard : Form
         string destination = installFolder;
         var reviewed = session;
         ReleasePackageLock();
+        if (upgradingPackage)
+        {
+            await CommitUpgradeAsync(destination, reviewed, token);
+            return;
+        }
         if (!payloadExtracted || !string.Equals(ManagedInstall.ReadVersion(destination), expectedVersion, StringComparison.Ordinal))
         {
             try
@@ -410,6 +436,38 @@ internal sealed class InstallWizard : Form
         pendingPayload = false;
     }
 
+    private async Task CommitUpgradeAsync(string destination, InstallSession reviewed, CancellationToken token)
+    {
+        var installed = await Task.Run(() =>
+        {
+            try { return SetupPackage.Upgrade(setupArchive, destination, expectedVersion, reviewed.Steam, Report, token); }
+            catch (UnauthorizedAccessException) when (ManagedInstall.CanElevate(destination))
+            {
+                Report("Approve Windows’ prompt to update NeonLoop in its existing folder.", 0, 0);
+                if (ManagedInstall.RunProcess(Environment.ProcessPath!, true, ManagedInstall.UpgradeArgument,
+                    destination, expectedVersion, reviewed.Steam.Installed) != 0)
+                    throw new IOException("Windows couldn’t finish the upgrade. Try again.");
+                string upgradedEffects = Path.Combine(ManagedInstall.RuntimeFolder(destination), "Effects");
+                return new InstallSession(upgradedEffects, null, Report, CancellationToken.None, verifiedGame: reviewed.Steam);
+            }
+        }, token);
+        effects = installed.Effects;
+        EffectsLauncher.SelectInstallation(destination, effects);
+        expectedVersion = ManagedInstall.ReadVersion(destination);
+        pendingPayload = false;
+        installed.Package = setupArchive;
+        installed.Request = reviewed.Request;
+        installed.Network = reviewed.Network;
+        installed.Easy = reviewed.Easy;
+        installed.LocalOnly = reviewed.LocalOnly;
+        installed.AllowHardwareCheck = reviewed.AllowHardwareCheck;
+        installed.Movies = reviewed.Movies;
+        installed.ApprovedDownloads = reviewed.ApprovedDownloads;
+        session = installed;
+        try { ManagedInstall.Register(destination); }
+        catch (Exception error) { LogError(error); }
+    }
+
     private void ShowStage(SetupStage stage, Control page)
     {
         currentStage = stage;
@@ -459,6 +517,8 @@ internal sealed class InstallWizard : Form
         }
         else if (stage == SetupStage.Options)
         {
+            if (quickUpgrade)
+                return;
             if (custom)
                 Home(showSetup: true);
             else
@@ -571,7 +631,7 @@ internal sealed class InstallWizard : Form
             AddShortcuts(Link("Gameplay options", GameplayOptions), Link("Get music packs", () => MusicOptions()),
                 Link("Setup options", SetupOptions));
             if (session.HasIncompleteSelection)
-                Add(content, Link("Resume setup", () => { custom = false; EasySelection(); }));
+                Add(content, Link("Resume unfinished setup", ResumePendingSetup));
         }
         else if (session != null)
         {
@@ -862,6 +922,14 @@ internal sealed class InstallWizard : Form
         Add(cutscenes, gpu);
         var setup = TextGroup(panel, "Setup preferences");
         Add(setup, offline);
+        InstallerCheckBox desktop = null, programs = null;
+        if (upgradingPackage && pendingPayload)
+        {
+            desktop = new InstallerCheckBox { Text = "Create a desktop shortcut", Checked = desktopShortcut };
+            programs = new InstallerCheckBox { Text = "Add NeonLoop to the Start menu", Checked = startMenuShortcut };
+            Add(setup, desktop);
+            Add(setup, programs);
+        }
         for (int i = 0; i < packs.Length; i++)
         {
             var pack = packs[i];
@@ -885,6 +953,11 @@ internal sealed class InstallWizard : Form
         {
             localOnly = offline.Checked;
             consent = gpu.Checked;
+            if (desktop != null)
+            {
+                desktopShortcut = desktop.Checked;
+                startMenuShortcut = programs.Checked;
+            }
             customMovies = cueNames.Where((_, index) => scenes[index].Enabled && scenes[index].Checked).ToArray();
             if (pendingPayload)
                 customPacks = cueNames.Where((_, index) => packs[index].Checked).ToArray();
@@ -1060,7 +1133,14 @@ internal sealed class InstallWizard : Form
 
     private Task ReviewAsync(bool selectionConfirmed = false)
     {
+        if (quickUpgrade)
+        {
+            ReviewUpgrade();
+            return Task.CompletedTask;
+        }
         saveCustom();
+        if (resumeSavedSetup)
+            return ReviewConfigured();
         if (!custom && !selectionConfirmed)
         {
             EasySelection();
@@ -1080,6 +1160,11 @@ internal sealed class InstallWizard : Form
                 Offline: session.IsOfflinePackage);
         session.Movies = custom && !pendingPayload ? customMovies.Where(key =>
             session.Pack.HasLibrary(key) || session.Request?.Libraries.Contains(key) == true).ToArray() : session.Request.Movies;
+        return ReviewConfigured();
+    }
+
+    private Task ReviewConfigured()
+    {
         List<InstallSession.ReviewSection> review;
         try { review = session.Review(CancellationToken.None); }
         catch (Exception error) { Finish(error); return Task.CompletedTask; }
@@ -1096,6 +1181,49 @@ internal sealed class InstallWizard : Form
         return Task.CompletedTask;
     }
 
+    private void ResumePendingSetup()
+    {
+        if (session?.HasIncompleteSelection != true)
+            return;
+        resumeSavedSetup = true;
+        custom = true;
+        session.Easy = false;
+        session.LocalOnly = session.Request.Offline;
+        session.AllowHardwareCheck = false;
+        session.Movies = session.Request.Movies.Where(key => !session.MovieReady(key)).ToArray();
+        _ = ReviewConfigured();
+    }
+
+    private void ReviewUpgrade()
+    {
+        Page("Ready to upgrade", "Update NeonLoop in this folder and keep your existing setup.", stage: SetupStage.Review);
+        var plan = TextGroup(content, "In-place upgrade");
+        InstallerText.Row(plan, "Install location", installFolder);
+        InstallerText.Row(plan, "Version", $"{expectedVersion} → {SetupPackage.PackageVersion(setupArchive)}");
+        InstallerText.Row(plan, "What you keep", "Saves, settings, shortcuts, music packs and finished cutscenes.");
+        if (session.InstalledLibraries.Length > 0)
+            InstallerText.Row(plan, "Installed soundtracks", string.Join(", ", session.InstalledLibraries.Select(MusicPack.Name)));
+        InstallerText.Row(plan, "Downloads", "The upgrade uses this installer. You can choose whether to resume unfinished setup afterward.");
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notice.Text)));
+        bool alreadyAgreed = File.Exists(Path.Combine(effects, "Agreements", hash + ".json"));
+        if (!alreadyAgreed)
+            consentBar.Controls.Add(Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, ReviewUpgrade)));
+        AddButton("Back", () => SelectStage(SetupStage.Location));
+        var upgrade = AddButton("Upgrade", async () =>
+        {
+            if (operation == null)
+                await InstallAsync();
+        });
+        InstallerTheme.Primary(upgrade);
+        upgrade.Enabled = alreadyAgreed;
+        if (!alreadyAgreed)
+        {
+            var consent = new InstallerCheckBox { Text = "I agree to the terms" };
+            consent.CheckedChanged += (_, _) => upgrade.Enabled = consent.Checked;
+            consentBar.Controls.Add(consent);
+            consentBar.Visible = true;
+        }
+    }
     private void EasySelection()
     {
         Page("Easy Install", "Choose which soundtracks to add to your game.", stage: SetupStage.Options);
@@ -1305,7 +1433,7 @@ internal sealed class InstallWizard : Form
             }
             if (!string.IsNullOrEmpty(network))
                 InstallerText.Row(files, "Downloads", network);
-            if (!session.Easy)
+            if (!session.Easy && !resumeSavedSetup)
                 InstallerText.Row(files, "Network privacy", session.Network == "block" ? NetworkPrivacy.BlockSummary :
                     "Normal network access. Setup removes any NeonLoop block rules for this game copy.");
             if (session.NeedsMovieWork)
@@ -1318,8 +1446,19 @@ internal sealed class InstallWizard : Form
                 if (!local && toolBytes > 0)
                     InstallerText.Row(cutscenes, "Tool downloads", "Up to " + InstallFiles.Size(toolBytes) + "." +
                         (session.AllowHardwareCheck ? " Setup asks separately before downloading the NVIDIA runtime." : ""));
-                InstallerText.Row(cutscenes, "Processing time", session.ProcessorSummary);
-                Add(cutscenes, Link("Skip cutscene conversion", () =>
+                InstallerText.Row(cutscenes, "Processing time", resumeSavedSetup
+                    ? InstallSession.ProcessingChoices : session.ProcessorSummary);
+                if (resumeSavedSetup)
+                {
+                    var gpu = new InstallerCheckBox
+                    {
+                        Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = session.AllowHardwareCheck
+                    };
+                    gpu.CheckedChanged += (_, _) => session.AllowHardwareCheck = gpu.Checked;
+                    Add(cutscenes, gpu);
+                }
+                else
+                    Add(cutscenes, Link("Skip cutscene conversion", () =>
                 {
                     string[] pending = session.Movies.Where(key => !session.MovieReady(key)).ToArray();
                     easyMovies = false;
@@ -1354,8 +1493,17 @@ internal sealed class InstallWizard : Form
             consentBar.Controls.Add(Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, RenderReview)));
             consentBar.Controls.Add(acceptTerms);
             consentBar.Visible = true;
-            AddButton("Back", () => { if (custom) Home(showSetup: true); else EasySelection(); });
-            var accept = AddButton("Install", async () =>
+            AddButton("Back", () =>
+            {
+                if (resumeSavedSetup)
+                {
+                    resumeSavedSetup = false;
+                    Home();
+                }
+                else if (custom) Home(showSetup: true);
+                else EasySelection();
+            });
+            var accept = AddButton(resumeSavedSetup ? "Resume setup" : "Install", async () =>
             {
                 if (agreed && operation == null)
                     await InstallAsync();
@@ -1435,7 +1583,8 @@ internal sealed class InstallWizard : Form
     private async Task InstallAsync()
     {
         CancellationToken token = StartOperation();
-        cutsceneOperation = session.NeedsMovieWork ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+        bool updateOnly = quickUpgrade;
+        cutsceneOperation = !updateOnly && session.NeedsMovieWork ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
         cutsceneTiming = cutsceneOperation != null ? new CutsceneTiming() : null;
         CancellationToken cutsceneToken = cutsceneOperation?.Token ?? token;
         ShowInstalling(SetupStage.Install);
@@ -1445,16 +1594,35 @@ internal sealed class InstallWizard : Form
             await CommitPackageAsync(token);
             await Task.Run(() =>
             {
+                if (updateOnly)
+                {
+                    if (session.HasIncompleteSelection)
+                    {
+                        session.Request = session.Request with { AllowLimited = true };
+                        try { session.Request.Save(effects); }
+                        catch (Exception error) { LogError(error); }
+                    }
+                    try
+                    {
+                        RecordTerms();
+                        if (!GameplayInstallSettings.WasReviewed(effects) &&
+                            GameplayDefaults.TryRead(GameplayInstallSettings.PathFor(effects), out uint flags))
+                            GameplayInstallSettings.SaveReviewed(effects, flags);
+                    }
+                    catch (Exception error) { LogError(error); }
+                    return;
+                }
                 string path = Path.Combine(effects, "Install.log");
                 using var writer = new StreamWriter(path, true) { AutoFlush = true };
                 journal = writer;
                 try
                 {
                     RecordTerms();
-                    session.Run(Step, Report, AskAsset, AskApproval, TrackCutscenes, token, cutsceneToken);
+                    session.Run(Step, Report, AskAsset, AskApproval, TrackCutscenes, token, cutsceneToken,
+                        preserveNetwork: resumeSavedSetup);
                 }
                 finally { journal = null; }
-            }, token);
+            }, updateOnly ? CancellationToken.None : token);
         }
         catch (Exception error) { failure = error; }
         finally
@@ -1466,12 +1634,29 @@ internal sealed class InstallWizard : Form
             cutsceneTiming = null;
             EndOperation();
         }
-        if (!IsDisposed)
+        if (IsDisposed)
+            return;
+        if (updateOnly && failure == null)
+        {
+            quickUpgrade = upgradingPackage = false;
+            Home("Upgrade complete. Your existing settings and installed content are ready.");
+        }
+        else
+        {
+            if (failure == null)
+                resumeSavedSetup = upgradingPackage = false;
             Finish(failure);
+        }
     }
 
     private void ShowInstalling(SetupStage stage)
     {
+        if (quickUpgrade)
+        {
+            Page("Upgrading NeonLoop", "Keeping your settings, saves, shortcuts, and installed content.", stage: stage);
+            ShowProgress("Preparing upgrade…");
+            return;
+        }
         string summary = cutsceneOperation == null ? "Preparing the game and selected soundtracks." :
             "You can play while cutscenes convert, or skip unfinished clips and keep your installed music.";
         Page("Installing NeonLoop", summary, stage: stage);

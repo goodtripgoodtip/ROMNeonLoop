@@ -134,7 +134,6 @@ void RenderGameplay()
     if (ImGui::CollapsingHeader("Accessibility"))
     {
         Option(22, "Use readable in-game font", true);
-        Option(11, "Larger dialogue choices");
     }
     if (ImGui::CollapsingHeader("Controls"))
     {
