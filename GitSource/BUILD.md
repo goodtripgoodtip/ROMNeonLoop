@@ -1,6 +1,6 @@
 # Build NeonLoop
 
-If you just want to play, use the [Windows installer](../README.md#start-playing).
+If you just want to play, use the [Windows installer](https://github.com/goodtripgoodtip/ROMNeonLoop#start-playing).
 
 You need 64-bit Windows, the .NET 10 SDK, PowerShell, and Visual Studio with **Desktop development with C++** and a Windows SDK. A full build also needs the Steam Windows version of **2064: Read Only Memories** (build 23592892). The launcher publishes as a self-contained Windows x64 app. The in-game assemblies still use their original compiler and game references.
 
