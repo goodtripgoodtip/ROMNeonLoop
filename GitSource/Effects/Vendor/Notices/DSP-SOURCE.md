@@ -1,6 +1,8 @@
 # NeonLoop audio processor source
 
-`RomScoreDSP.dll` contains Rubber Band 4.0.0 and is distributed under the GNU General Public License, version 2 or later. Its complete corresponding source is in **DSP Source** beside this notice in the installed package. The same code is in `GitSource/Effects` in this release’s source. Copyright and upstream notices are retained. The installation terms place no additional restrictions on use and redistribution under that license.
+[Player guide](https://github.com/goodtripgoodtip/ROMNeonLoop) · [Build guide](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/BUILD.md) · [Component notices](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Vendor/Notices/Components.md) · [Soundtrack credits](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Vendor/Notices/Soundtracks.md)
+
+`RomScoreDSP.dll` contains Rubber Band 4.0.0 and is distributed under the GNU General Public License, version 2 or later. Its complete corresponding source is in **DSP Source** beside this notice in the installed package. On GitHub, see the [DSP wrapper](../../Music/ScoreDsp.cpp), [MP3 decoder wrapper](../../Music/Mp3Score.cpp), and [Rubber Band source](../rubberband-4.0.0). Copyright and upstream notices are retained. The installation terms place no additional restrictions on use and redistribution under that license.
 
 To rebuild just this DLL, open an x64 Native Tools Command Prompt for Visual Studio, change to the `DSP Source` folder, and run:
 
