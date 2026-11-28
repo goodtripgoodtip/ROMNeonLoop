@@ -63,21 +63,49 @@ internal static class GameplayHudArt
         Draw(complete ? "check" : "target", box, pulse ? Color.Lerp(cyan, amber, phase) : cyan, Color.black);
     }
 
-    internal static void Action(string verb, Rect box, GameplayProgress.ActionStatus status)
+    internal static void Action(string verb, Rect box, GameplayProgress.ActionStatus? status)
     {
-        Color fill = new Color(.76f, .92f, 1f);
-        if (status == GameplayProgress.ActionStatus.Untried)
+        var ink = new Color(.035f, .026f, .074f);
+        var pale = new Color(.83f, .93f, 1f);
+        Color accent = pale;
+        string state = "pending";
+        switch (status)
         {
-            Draw(verb, box, fill, new Color(.055f, .035f, .11f, .98f));
-            return;
+            case GameplayProgress.ActionStatus.Tried:
+                accent = new Color(1f, .78f, .21f);
+                state = "replay";
+                break;
+            case GameplayProgress.ActionStatus.Covered:
+                accent = new Color(.52f, 1f, .73f);
+                state = "check";
+                break;
         }
-        float size = Mathf.Round(box.width * .52f);
-        var badge = new Rect(box.xMax - size, box.yMax - size * .55f, size, size);
-        Draw(verb, box, fill, new Color(.055f, .035f, .11f, 1f), inset: true);
-        if (status == GameplayProgress.ActionStatus.Covered)
-            Check(badge);
-        else
-            Draw("replay", badge, new Color(1f, .81f, .26f), new Color(.055f, .035f, .1f, 1f));
+        float edge = Mathf.Max(2f, Mathf.Round(box.height * .045f));
+        Color saved = GUI.color;
+        try
+        {
+            GUI.color = ink;
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = accent;
+            var frame = new Rect(box.x + edge, box.y + edge, box.width - edge * 2f, box.height - edge * 2f);
+            GUI.DrawTexture(frame, Texture2D.whiteTexture);
+            var face = new Rect(frame.x + edge, frame.y + edge, frame.width - edge * 2f, frame.height - edge * 2f);
+            GUI.color = ink;
+            GUI.DrawTexture(face, Texture2D.whiteTexture);
+            float verbSize = box.height * .98f;
+            float verbX = status.HasValue ? box.x + edge : box.center.x - verbSize * .5f;
+            GUI.color = accent;
+            GUI.DrawTexture(new Rect(verbX, box.y, verbSize, verbSize), Texture(verb));
+            if (!status.HasValue)
+                return;
+            float railX = box.x + box.height * .96f;
+            var rail = new Rect(railX, face.y, face.xMax - railX, face.height);
+            GUI.DrawTexture(rail, Texture2D.whiteTexture);
+            GUI.color = ink;
+            float badge = rail.width * .95f;
+            GUI.DrawTexture(new Rect(rail.center.x - badge * .5f, rail.center.y - badge * .5f, badge, badge), Texture(state));
+        }
+        finally { GUI.color = saved; }
     }
 
     internal static void Check(Rect box)
@@ -85,7 +113,7 @@ internal static class GameplayHudArt
         Draw("check", box, new Color(.64f, 1f, .72f), new Color(.055f, .035f, .1f, .98f));
     }
 
-    private static void Draw(string key, Rect box, Color foreground, Color background, bool inset = false)
+    private static void Draw(string key, Rect box, Color foreground, Color background)
     {
         Color saved = GUI.color;
         try
@@ -93,8 +121,7 @@ internal static class GameplayHudArt
             GUI.color = background;
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color = foreground;
-            Rect glyph = inset ? new Rect(box.x + 1f, box.y + 1f, box.width * .90f, box.height * .90f) : box;
-            GUI.DrawTexture(glyph, Texture(key));
+            GUI.DrawTexture(box, Texture(key));
         }
         finally { GUI.color = saved; }
     }
@@ -102,7 +129,7 @@ internal static class GameplayHudArt
     private static Texture2D Texture(string key)
     {
         if (key != "look" && key != "talk" && key != "use" && key != "item" &&
-            key != "scroll" && key != "target" && key != "check" && key != "replay")
+            key != "scroll" && key != "target" && key != "check" && key != "replay" && key != "pending")
             key = "use";
         Texture2D texture;
         if (Icons.TryGetValue(key, out texture) && texture != null)
@@ -130,6 +157,9 @@ internal static class GameplayHudArt
                 break;
             case "replay":
                 glyph = new[] { "..####.", ".##...#", "###...#", "......#", "#.....#", ".#####.", "......." };
+                break;
+            case "pending":
+                glyph = new[] { "...#...", "..#.#..", ".#...#.", "#.....#", ".#...#.", "..#.#..", "...#..." };
                 break;
             default:
                 glyph = new[] { "..##...", "..##...", "..####.", "#.###.#", "##....#", ".#...#.", "..###.." };

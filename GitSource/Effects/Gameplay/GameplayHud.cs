@@ -221,9 +221,10 @@ public sealed class GameplayHud : MonoBehaviour
 
     private void DrawActionIcons(Component tag, Vector3 point, Rect view, float size)
     {
-        float tile = size * 1.4f;
-        float gap = Mathf.Max(4f, Mathf.Round(tile * .17f));
-        float step = tile + gap;
+        float tile = size * 3f;
+        float gap = Mathf.Max(6f, Mathf.Round(tile * .12f));
+        float tileWidth = tile * 1.46f;
+        float step = tileWidth + gap;
         float width = step * actions.Count - gap;
         if (width > view.width - 8)
             return;
@@ -232,14 +233,13 @@ public sealed class GameplayHud : MonoBehaviour
         float y = centerY - tile - size;
         if (y < view.yMin + 4)
             y = centerY + size;
-        if (y + tile * 1.24f > view.yMax - 4)
-            return;
-        bool showCompletion = GameplayHooks.Enabled(GameplayHooks.Option.Examined);
+        y = Mathf.Clamp(y, view.yMin + 4, view.yMax - tile - 4);
+        bool showStatus = GameplayHooks.Enabled(GameplayHooks.Option.Examined);
         for (int i = 0; i < actions.Count; ++i)
         {
             string action = actions[i];
-            GameplayHudArt.Action(action, new Rect(x + i * step, y, tile, tile),
-                showCompletion ? GameplayProgress.Status(tag, action) : GameplayProgress.ActionStatus.Untried);
+            GameplayHudArt.Action(action, new Rect(x + i * step, y, tileWidth, tile),
+                showStatus ? (GameplayProgress.ActionStatus?)GameplayProgress.Status(tag, action) : null);
         }
     }
 

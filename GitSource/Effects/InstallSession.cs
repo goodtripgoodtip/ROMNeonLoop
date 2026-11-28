@@ -224,7 +224,9 @@ internal sealed class InstallSession
     internal InstallAsset[] DownloadsNeeded(IEnumerable<InstallAsset> assets) => assets.Where(asset =>
         !SetupAssets.Embedded(Package, asset) && !SetupAssets.HasCandidate(Effects, asset)).ToArray();
 
-    internal const string CutscenePurpose = "Soundtrack packs replace music during gameplay. Optional conversion also replaces music in cutscenes while keeping dialogue and sound effects.";
+    internal const string SoundtrackPurpose = "Each pack adds music chosen for the mood of each scene. NeonLoop varies pitch as cues play and uses effects like reverb and echo to fit the space. At selected story moments it also changes when a cue comes in.";
+    internal const string OriginalSoundtrack = "Leave the packs unchecked to keep the original game score and its usual playback. You can switch scores and turn pitch or effects off separately in F10 → Music.";
+    internal const string CutscenePurpose = "With a pack alone, the new score plays during gameplay. Optional conversion also mixes the chosen score into cutscenes, preserving the original dialogue and sound effects. Your pitch and effects choices apply to the converted clips.";
     internal const string ProcessingChoices = "A compatible NVIDIA GPU can separate audio much faster using CUDA. Without CUDA, setup can use the CPU, which may take several hours. Both paths render the finished clips separately.";
     internal const string CpuDecision = "Use CPU processing instead?";
     internal const string CpuWarning = "CUDA acceleration is off, unavailable, or could not finish. If you continue, your CPU separates the cutscene audio. That can take several hours and may slow the game. You can play while setup works or skip conversion. Your chosen soundtrack works during gameplay, and unfinished cutscenes keep their original audio.";

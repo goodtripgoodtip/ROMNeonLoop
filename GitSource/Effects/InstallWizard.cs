@@ -810,12 +810,13 @@ internal sealed class InstallWizard : Form
         if (pendingPayload)
         {
             Add(panel, TextLabel("Soundtracks"));
+            AddSoundtrackExplanation(panel);
             customPacks ??= session.Request?.Libraries ?? session.InstalledLibraries;
         }
         var cueNames = pendingPayload ? MusicPack.Libraries : session.InstalledLibraries;
         var packs = pendingPayload ? cueNames.Select(key => new InstallerCheckBox
         {
-            Text = MusicPack.Name(key) + (session.Pack.HasLibrary(key) ? " · Installed" : ""),
+            Text = SoundtrackChoice(key) + (session.Pack.HasLibrary(key) ? " · Installed" : ""),
             Checked = customPacks.Contains(key) || session.Pack.HasLibrary(key),
             Enabled = !session.Pack.HasLibrary(key)
         }).ToArray() : [];
@@ -909,6 +910,7 @@ internal sealed class InstallWizard : Form
     private void MusicOptions(string status = null)
     {
         Page("Music packs", status ?? "Add a soundtrack here. Choose it under Music in the F10 menu when you play.");
+        Wrap(content, TextLabel(InstallSession.SoundtrackPurpose));
         if (session.CanPlay)
         {
             ShowLocation();
@@ -1073,7 +1075,8 @@ internal sealed class InstallWizard : Form
         easyPacks ??= session.Request?.Libraries ?? ["dark-synthwave"];
         easyMovies ??= session.Request?.Movies.Any(key => !session.MovieReady(key)) == true;
         var selections = MusicPack.Libraries.Select(key =>
-            new InstallerCheckBox { Text = MusicPack.Name(key), Checked = easyPacks.Contains(key) }).ToArray();
+            new InstallerCheckBox { Text = SoundtrackChoice(key), Checked = easyPacks.Contains(key) }).ToArray();
+        AddSoundtrackExplanation(content);
         foreach (var item in selections)
             Add(content, item);
         var movies = new InstallerCheckBox { Text = "Also convert cutscenes for the selected soundtracks", Checked = easyMovies == true };
@@ -1108,6 +1111,20 @@ internal sealed class InstallWizard : Form
             await ReviewAsync(selectionConfirmed: true);
         });
     }
+
+    private void AddSoundtrackExplanation(TableLayoutPanel panel)
+    {
+        Wrap(panel, TextLabel(InstallSession.SoundtrackPurpose));
+        Wrap(panel, TextLabel(InstallSession.OriginalSoundtrack));
+    }
+
+    private static string SoundtrackChoice(string key) => key switch
+    {
+        "dark-synthwave" => "Dark Synthwave · dark electronic score",
+        "cinematic-sci-fi" => "Cinematic Sci-Fi · atmospheric film score",
+        "noir-jazz" => "Noir Jazz · late-night jazz",
+        _ => MusicPack.Name(key)
+    };
 
     private void SelectOfflineSource()
     {
