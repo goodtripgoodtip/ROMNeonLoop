@@ -1,6 +1,6 @@
 # What you get with NeonLoop
 
-NeonLoop gives you **21 gameplay and startup options**, plus graphics and music you can tailor to each playthrough. Choose your gameplay options before you start. In the game, press **F10** to adjust **Gameplay**, **Effects**, and **Music**.
+NeonLoop gives you **20 gameplay and startup options**, plus graphics and music you can tailor to each playthrough. Choose your gameplay options before you start. In the game, press **F10** to adjust **Gameplay**, **Effects**, and **Music**.
 
 [Back to NeonLoop](README.md) · [Start playing](README.md#start-playing) · [Graphics gallery](LOOKBOOK.md)
 
@@ -8,13 +8,14 @@ NeonLoop gives you **21 gameplay and startup options**, plus graphics and music 
 
 ## Follow your next lead
 
-When a room is full of small details, press **F8** to show hints over objects you can interact with. Hover for action icons. The badge beside each action tells you what you’ve tried:
+When a room is full of small details, press **F8** to show pulsing color markers over interactable objects. Press it again to hide them. NeonLoop remembers your choice across views and after you quit. Hover for action icons. The badge beside each action tells you what you’ve tried:
 
 | What you see | What it means |
 | --- | --- |
 | Hollow diamond | You haven’t tried this action. |
 | Amber replay arrow | You’ve tried it. |
 | Mint check | You’ve seen the outcomes NeonLoop can track for this action. |
+| Violet ! | There’s something new to do with an action you’ve already tried. |
 
 Available actions stay repeatable, so you can go back when the story gives you a reason. Show your current map objective in the room when you’re unsure where to go, and mark places you’ve visited on the city map.
 
@@ -22,12 +23,12 @@ Available actions stay repeatable, so you can go back when the story gives you a
 
 ## Follow the conversation
 
-- **Read more comfortably.** Use a clearer in-game font and make dialogue choices larger.
+- **Read more comfortably.** Read dialogue and choices in a clearer in-game font.
 - **Find the line you missed.** Search completed dialogue from your current play session in **F10 → Gameplay → Dialogue**.
 - **Read at the speed you want.** Reveal full lines instantly or enable skipping dialogue you’ve already read.
 - **See which responses you’ve picked.** Choice markers help you spot a reply you haven’t explored.
 
-![Dialogue history, readable text, and larger dialogue choices in NeonLoop’s Gameplay menu.](Screenshots/Showcase-Dialogue.png)
+![Dialogue history and readable text in NeonLoop’s Gameplay menu.](Screenshots/Showcase-Dialogue.png)
 
 ## Get past a sticking point
 

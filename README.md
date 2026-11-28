@@ -2,9 +2,9 @@
 
 **Find the clue you missed. Pick up the conversation you forgot. Make Neo-San Francisco look and sound the way you want.**
 
-**21 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
+**20 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.14/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
 
 Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own Steam copy. The download contains no original game files.
 
@@ -15,13 +15,13 @@ Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own St
 ## Start playing
 
 1. Install **2064: Read Only Memories** through Steam and close the game.
-2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
+2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.14/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
 3. In the game, press **F10** to open or close NeonLoop’s **Gameplay**, **Effects**, and **Music** menu.
 
 ## Gameplay and accessibility
 
-- [**Find the next lead.**](FEATURES.md#follow-your-next-lead) Press **F8** to reveal objects you can interact with. Hover to see what you can do and which actions you’ve already tried. See your current objective in the room and mark places you’ve visited on the city map.
-- [**Follow the story at your pace.**](FEATURES.md#follow-the-conversation) Turn on a clearer font and larger dialogue choices. Search conversations from your current session, see which responses you’ve already picked, and skip dialogue you’ve read before.
+- [**Find the next lead.**](FEATURES.md#follow-your-next-lead) Press **F8** for pulsing hints over interactable objects. NeonLoop remembers your choice. Hover to spot when an action you’ve tried has something new. See your current objective in the room and mark places you’ve visited on the city map.
+- [**Follow the story at your pace.**](FEATURES.md#follow-the-conversation) Read dialogue and choices in a clearer font. Search conversations from your current session, see which responses you’ve already picked, and skip dialogue you’ve read before.
 - [**Get help when you’re stuck.**](FEATURES.md#get-past-a-sticking-point) Retry the Chapter 2 taxi from its failure screen, spot exits in the maintenance tunnels, and keep track of glyph symbols and their positions.
 - [**Know what you’re coming back to.**](FEATURES.md#pick-up-where-you-left-off) Preview where **Continue** will take you, see whether a save succeeded, and keep the three latest recovery copies per save slot.
 
@@ -47,11 +47,12 @@ Give a quiet conversation, a nightclub, and a chase different sounds with **Dark
 
 ## Setup help
 
+- **Update NeonLoop** by opening the latest setup, choosing your existing NeonLoop folder, and selecting **Upgrade in place**. Setup keeps your choices.
 - **Keep the original music** by clearing Dark Synthwave during Easy Install.
 - **Add a soundtrack later** through **Get music packs** in the launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
 - **Play sooner** by skipping optional cutscene remixes. You can add them later or play while they’re being prepared.
 
-[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
+[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.14/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.14/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.14/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
 
 <details>
 <summary>Find your Steam game or uninstall NeonLoop</summary>
