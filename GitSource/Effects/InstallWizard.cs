@@ -1711,6 +1711,7 @@ internal sealed class InstallWizard : Form
         if (text.StartsWith("Starting the private game", StringComparison.Ordinal))
             return "Starting the game…";
         if (text.StartsWith("Downloading ", StringComparison.Ordinal) ||
+            text.StartsWith("Retrying download ", StringComparison.Ordinal) ||
             text.StartsWith("Reading local ", StringComparison.Ordinal) ||
             text.StartsWith("Reading ", StringComparison.Ordinal) && text.EndsWith(" from the installer", StringComparison.Ordinal) ||
             text.StartsWith("NVIDIA couldn’t finish.", StringComparison.Ordinal))
@@ -1752,7 +1753,8 @@ internal sealed class InstallWizard : Form
 
     private void ShowDownloadPrompt(DownloadQuestion question, string folder, Action<DownloadDecision> complete, bool cutscenes)
     {
-        Page("Setup file needed", session.DownloadPurpose(question.Asset.FileName),
+        Page(question.IsRetry && question.CanDownload ? "Download paused" : "Setup file needed",
+            session.DownloadPurpose(question.Asset.FileName),
             stage: cutscenes ? SetupStage.Tools : SetupStage.Install);
         var prompt = new DownloadPrompt(question, folder, complete);
         Add(content, prompt);
