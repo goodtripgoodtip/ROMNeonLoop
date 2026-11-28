@@ -28,8 +28,6 @@ Available actions stay repeatable, so you can go back when the story gives you a
 - **Read at the speed you want.** Reveal full lines instantly or enable skipping dialogue you’ve already read.
 - **See which responses you’ve picked.** Choice markers help you spot a reply you haven’t explored.
 
-![Dialogue history and readable text in NeonLoop’s Gameplay menu.](Screenshots/Showcase-Dialogue.png)
-
 ## Get past a sticking point
 
 These optional assists are in **F10 → Gameplay → Puzzle assists**.
