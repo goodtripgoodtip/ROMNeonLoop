@@ -1,80 +1,54 @@
 # NeonLoop
 
-A free Windows mod for **2064: Read Only Memories** on Steam. Explore with clearer hotspot hints, see which actions you’ve already tried, and read dialogue in a cleaner font. You can also change the look and play with a soundtrack that responds to the scene.
+**Find the clue you missed. Pick up the conversation you forgot. Make Neo-San Francisco look and sound the way you want.**
 
-NeonLoop is an unofficial fan mod. You’ll need your own Steam copy of the game. The mod download includes no files from the original game.
+**21 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe)** · [Optional music packs](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/tag/v0.6.11)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
+
+Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own Steam copy. The download contains no original game files.
+
+![NeonLoop’s magenta-lit apartment.](Screenshots/Showcase-NeonLoop.png)
 
 [Start playing](#start-playing) · [Gameplay and accessibility](#gameplay-and-accessibility) · [Graphics and window controls](#graphics-and-window-controls) · [Soundtracks](#a-soundtrack-that-follows-the-story) · [Setup help](#setup-help)
 
-![NeonLoop presents the apartment with vivid magenta lighting.](Screenshots/Showcase-NeonLoop.png)
-
 ## Start playing
 
-1. Install **2064: Read Only Memories** on Steam and close the game.
-2. Open **NeonLoop-Setup.exe** and follow the wizard. When setup is ready, choose **Play Now**, review the preselected gameplay options, and choose **Save and Play**.
-3. Press **F10** in the game to open the NeonLoop menu. Press it again to return to the game.
+1. Install **2064: Read Only Memories** through Steam and close the game.
+2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
+3. In the game, press **F10** to open or close NeonLoop’s **Gameplay**, **Effects**, and **Music** menu.
 
 ## Gameplay and accessibility
 
-![F8 hotspot hints and action icons show what you can interact with in the apartment.](Screenshots/Showcase-Gameplay.png)
+- [**Find the next lead.**](FEATURES.md#follow-your-next-lead) Press **F8** to reveal objects you can interact with. Hover to see what you can do and which actions you’ve already tried. See your current objective in the room and mark places you’ve visited on the city map.
+- [**Follow the story at your pace.**](FEATURES.md#follow-the-conversation) Turn on a clearer font and larger dialogue choices. Search conversations from your current session, see which responses you’ve already picked, and skip dialogue you’ve read before.
+- [**Get help when you’re stuck.**](FEATURES.md#get-past-a-sticking-point) Retry the Chapter 2 taxi from its failure screen, spot exits in the maintenance tunnels, and keep track of glyph symbols and their positions.
+- [**Know what you’re coming back to.**](FEATURES.md#pick-up-where-you-left-off) Preview where **Continue** will take you, see whether a save succeeded, and keep the three latest recovery copies per save slot.
 
-Press **F8** to show or hide hotspot hints. Hover over an object to see its available actions. A hollow diamond means you haven’t tried that action. An amber replay arrow marks an action you’ve tried. A mint check marks an action whose known branches you’ve covered. You can still repeat any available action.
+![F8 highlights objects you can interact with. The close-up shows action icons above the laptop.](Screenshots/Showcase-Gameplay.png)
 
-![In-game dialogue and the F10 accessibility and conversation controls.](Screenshots/Showcase-Dialogue.png)
-
-![The F10 Gameplay tab with exploration and puzzle assists.](Screenshots/Showcase-Assists.png)
-
-Review conversation history, track dialogue choices, and get optional help with puzzles. Use F10 to choose which changes you want.
+[**See many more features →**](FEATURES.md) for dialogue choices, save recovery, inventory shortcuts, and the rest of the gameplay options.
 
 ## Graphics and window controls
 
-![The original pixel art beside Midnight Noir in black and white, Magenta Afterglow in pink, and Amber Film in sepia.](Screenshots/Showcase-Looks-Color.png)
+Go from muted noir to bright neon in **F10 → Effects**. Try **Film Noir**, **Cinematic Neon**, or **CRT Arcade**, then mix and adjust 54 filters. Compare with the original and save your own look. Press **Alt+Enter** to switch between a resizable window and borderless fullscreen.
 
-![The same room with Arcade Tube scanlines, Electric Bloom, Ink and Paper shading, and Etched Relief.](Screenshots/Showcase-Looks-Style.png)
+![The same apartment in its original colors, black-and-white noir, magenta, and amber.](Screenshots/Showcase-Looks-Color.png)
 
-![The F10 Effects tab shows presets and sliders. Combine filters and save your favorite look.](Screenshots/Showcase-Effects.png)
-
-![NeonLoop in a resizable window and in borderless fullscreen. Press Alt+Enter to switch.](Screenshots/Showcase-Window.png)
-
-<details>
-<summary>See all 54 filters, from light to full strength</summary>
-
-These are real game captures. Each row shows one filter by itself at 25% and 100%, with the original image alongside it. The example looks above combine several filters.
-
-![Six edge filters at two strengths.](Screenshots/Showcase-Filters-Edges.png)
-
-![Six detail filters at two strengths.](Screenshots/Showcase-Filters-Detail.png)
-
-![Six lighting filters at two strengths.](Screenshots/Showcase-Filters-Lighting.png)
-
-![Six tone filters at two strengths.](Screenshots/Showcase-Filters-Tone.png)
-
-![Six color filters at two strengths.](Screenshots/Showcase-Filters-Color.png)
-
-![Six film filters at two strengths.](Screenshots/Showcase-Filters-Film.png)
-
-![Six lens filters at two strengths.](Screenshots/Showcase-Filters-Lens.png)
-
-![Six display filters at two strengths.](Screenshots/Showcase-Filters-Display.png)
-
-![Six style filters at two strengths.](Screenshots/Showcase-Filters-Style.png)
-
-</details>
+[**Browse the graphics gallery →**](LOOKBOOK.md) for seven example looks beside the original, window comparisons, and every filter shown at two strengths.
 
 ## A soundtrack that follows the story
 
-Pick **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack fits the mood of the scene, from quiet conversations to clubs and chases. The music shifts as you play, with subtle changes in pitch and effects.
+Give a quiet conversation, a nightclub, and a chase different sounds with **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack follows the mood of the scene, with small changes in pitch and effects as you play. You can bring the music into cutscenes, turn those changes off individually, or keep the original soundtrack.
 
-You can bring your chosen soundtrack into cutscenes, too. In **F10 → Music**, switch packs, adjust pitch and effects, or return to the original soundtrack.
+![The F10 Music tab, with the original soundtrack, three optional packs, and separate controls for pitch and effects.](Screenshots/Showcase-Music.png)
 
-![The F10 Music tab shows the original soundtrack, three optional packs, pitch, and music effects.](Screenshots/Showcase-Music.png)
+[Explore the three soundtracks](FEATURES.md#choose-your-soundtrack) · [Download the music packs](#setup-help) · [Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md)
 
-### Setup help
+## Setup help
 
 - **Keep the original music** by clearing Dark Synthwave during Easy Install.
-- **Add a soundtrack later** through **Get music packs** in the NeonLoop launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
+- **Add a soundtrack later** through **Get music packs** in the launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
 - **Play sooner** by skipping optional cutscene remixes. You can add them later or play while they’re being prepared.
 
 [Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
@@ -88,8 +62,6 @@ To remove the mod, choose **Uninstall NeonLoop** in the launcher’s **Setup opt
 
 </details>
 
-[Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md)
-
 An unofficial hobby mod by [Good Trip Good Tip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
 
-Setup uses [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) under the [MIT License](GitSource/InstallerShared/LICENSE).
+[Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md) · [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) ([MIT License](GitSource/InstallerShared/LICENSE))
