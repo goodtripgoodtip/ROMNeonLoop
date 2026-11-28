@@ -27,6 +27,7 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:PYTHONHOME = $null
 $tab = [char]9
 $maxAttempts = 5
+$retryDelaySeconds = 7
 
 function Write-SetupLog([string] $Message) {
     $line = '[{0:HH:mm:ss}] {1}' -f (Get-Date), $Message
@@ -132,6 +133,23 @@ function Receive-Asset($Asset, [string[]] $Hosts, [string] $Partial) {
     }
 }
 
+function Receive-ApprovedAsset($Asset, [string[]] $Hosts, [string] $Partial) {
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        Write-SetupLog ('Approved attempt {0} of {1}: {2}' -f $attempt, $maxAttempts, $Asset.url)
+        try {
+            Receive-Asset $Asset $Hosts $Partial
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($attempt -eq $maxAttempts -or $cause -is [UnauthorizedAccessException]) { throw }
+            Write-SetupLog ('Download interrupted: {0}' -f $cause.Message)
+            Remove-Item -LiteralPath $Partial -Force -ErrorAction SilentlyContinue
+            Show-Progress 0 0 ('Retrying download for {0} in {1} seconds · attempt {2} of {3}' -f $Asset.filename, $retryDelaySeconds, ($attempt + 1), $maxAttempts)
+            Start-Sleep -Seconds $retryDelaySeconds
+        }
+    }
+}
+
 function Get-Asset($Asset) {
     if ($Asset.filename -ne [IO.Path]::GetFileName($Asset.filename) -or $Asset.sha256 -notmatch '^[A-Fa-f0-9]{64}$') {
         throw 'The pinned download list is invalid.'
@@ -147,12 +165,10 @@ function Get-Asset($Asset) {
     }
     $source = [uri]$Asset.url
     $hosts = Allowed-Hosts $source
-    $attempt = 1
     $previous = ''
     while ($true) {
-        $number = if ($attempt -le $maxAttempts) { [string]$attempt } else { 'manual' }
-        Write-SetupLog ('Waiting for approval: {0} from {1}' -f $Asset.filename, $Asset.url)
-        [Console]::WriteLine((@('ASSET', $number, $maxAttempts, $Asset.label, $Asset.filename, $Asset.bytes,
+        Write-SetupLog ('Waiting for approval or Retry download: {0} from {1}' -f $Asset.filename, $Asset.url)
+        [Console]::WriteLine((@('ASSET', '1', $maxAttempts, $Asset.label, $Asset.filename, $Asset.bytes,
             $Asset.url, $Asset.sha256, ($hosts -join ', '), $previous) -join $tab))
         $reply = [Console]::ReadLine()
         if (!$reply -or $reply -eq 'cancel') {
@@ -161,10 +177,8 @@ function Get-Asset($Asset) {
         }
         try {
             $approved = ($reply -eq 'download' -and !$localOnly) -or ($reply -eq 'download-once' -and $localOnly)
-            if ($approved -and $attempt -le $maxAttempts) {
-                Write-SetupLog ('Approved attempt {0} of {1}: {2}' -f $attempt, $maxAttempts, $Asset.url)
-                $attempt++
-                Receive-Asset $Asset $hosts $partial
+            if ($approved) {
+                Receive-ApprovedAsset $Asset $hosts $partial
             } elseif ($reply.StartsWith('file' + $tab, [StringComparison]::Ordinal)) {
                 $file = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($reply.Substring(5)))
                 Write-SetupLog ('Checking manually supplied file: {0}' -f [IO.Path]::GetFileName($file))
@@ -189,11 +203,8 @@ function Get-Asset($Asset) {
         } catch {
             $previous = ($_.Exception.GetBaseException().Message -replace '\s+', ' ').Trim()
             Write-SetupLog ('File unavailable: {0}. {1}' -f $Asset.filename, $previous)
-            if ($attempt -le $maxAttempts) {
-                Write-SetupLog ('Waiting for your choice. Automatic attempt {0} of {1} is available.' -f $attempt, $maxAttempts)
-            } else {
-                Write-SetupLog 'Automatic attempts used up. You can still supply the file manually or stop and reopen setup.'
-            }
+            Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
+            Write-SetupLog 'Choose Retry download, supply a local file, or stop setup.'
         }
     }
 }
