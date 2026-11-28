@@ -56,7 +56,7 @@ internal sealed class DownloadPrompt : UserControl
         };
 
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = new Padding(0, 9, 0, 0) };
-        var auto = MakeButton("Download");
+        var auto = MakeButton(question.IsRetry ? "Retry download" : "Download");
         var choose = MakeButton("Choose file…");
         var folder = MakeButton("Choose folder…");
         var skip = MakeButton("Skip cutscene setup");
@@ -86,9 +86,9 @@ internal sealed class DownloadPrompt : UserControl
 
     private string GetMessage()
     {
-        string instructions = question.CanDownload ?
-                $"Download the selected file or choose a local copy. Attempt {question.Attempt} of {question.MaxAttempts}." :
-                "Choose a local copy. If needed, open the download link in your browser.";
+        string instructions = !question.CanDownload ? "Choose a local copy." :
+            question.IsRetry ? "If your firewall asks, approve the connection, then choose Retry download. You can also open the download link or use a local copy." :
+            $"Setup can make up to {question.MaxAttempts} attempts. You can also choose a local copy.";
         return question.LastError is null ? instructions : question.LastError + Environment.NewLine + instructions;
     }
 
