@@ -24,6 +24,8 @@ The launcher compiles the vendored [Game Setup Kit 0.8.1 source](InstallerShared
 
 The soundtrack provenance records the original cue-generation order, source URLs, local input checksums, and cue credits. [Soundtrack rebuild reference](Provenance/README.md)
 
+For approved network downloads, [AssetStore](InstallerShared/Core/AssetStore.cs) allows up to five attempts for transient failures, with a seven-second delay between attempts. [DownloadPrompt](InstallerShared/WinForms/DownloadPrompt.cs) offers another batch through Retry download or lets the user select a verified local file. Local-only mode does not send download requests.
+
 ## Package the Windows installer
 
 Build to a clean folder that has never been used to play NeonLoop. On PowerShell 7, run the [packaging script](Package-Setup.ps1):
