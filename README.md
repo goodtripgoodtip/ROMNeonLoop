@@ -6,6 +6,8 @@ NeonLoop is an unofficial fan mod built with custom mod code. The downloads cont
 
 **[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/NeonLoop-Setup.exe)** · [Optional music packs](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/tag/v0.6.10)
 
+[Start playing](#start-playing) · [Gameplay and accessibility](#gameplay-and-accessibility) · [Graphics and window controls](#graphics-and-window-controls) · [Soundtracks](#a-soundtrack-that-follows-the-story) · [Setup help](#setup-help)
+
 ![NeonLoop presents the apartment with vivid magenta lighting.](Screenshots/Showcase-NeonLoop.png)
 
 ## Start playing
@@ -71,10 +73,12 @@ Choose **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack map
 
 ![The F10 Music tab shows the original soundtrack, three optional packs, pitch, and music effects.](Screenshots/Showcase-Music.png)
 
-<details>
-<summary>Music packs and setup help</summary>
+### Setup help
 
-Easy Install preselects Dark Synthwave. Clear that selection to keep the original music. To add a downloaded music pack later, leave it zipped and choose **Get music packs → Add a downloaded pack** in the launcher.
+<details>
+<summary>Music pack downloads and troubleshooting</summary>
+
+Easy Install preselects Dark Synthwave. See the [soundtrack overview](#a-soundtrack-that-follows-the-story) and [track-by-track credits](GitSource/Effects/Vendor/Notices/Soundtracks.md). Clear that selection to keep the original music. To add a downloaded music pack later, leave it zipped and choose **Get music packs → Add a downloaded pack** in the launcher.
 
 - [Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_dark_synthwave.zip) · Karl Casey @ [White Bat Audio](https://whitebataudio.com/)
 - [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_cinematic_sci_fi.zip) · [Scott Buckley](https://www.scottbuckley.com.au/library/)
@@ -89,7 +93,7 @@ Cutscene conversion is optional and off by default. A compatible NVIDIA GPU can 
 
 </details>
 
-[Track credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party notices](GitSource/Effects/Vendor/Notices/Components.md) · [Source and build guide](GitSource/BUILD.md)
+[Track credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party notices](GitSource/Effects/Vendor/Notices/Components.md) · [Source and build guide](GitSource/BUILD.md) · [Installer source](GitSource/InstallerShared/README.md) · [Audio processor and license](GitSource/Effects/Vendor/Notices/DSP-SOURCE.md)
 
 An unofficial hobby mod by [Good Trip Good Tip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
 
