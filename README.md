@@ -56,9 +56,9 @@ Give a quiet conversation, a nightclub, and a chase different sounds with **Dark
 <details>
 <summary>Find your Steam game or uninstall NeonLoop</summary>
 
-If setup can’t find the game, use **Manage → Browse local files** in Steam, then select that folder in NeonLoop’s **Find game** screen.
+If setup can’t find the game, open **Manage → Browse local files** in Steam. Select that folder when NeonLoop asks for the Steam game location.
 
-To remove the mod, choose **Uninstall NeonLoop** in the launcher’s **Setup options**. Your Steam game and its saves stay in place.
+To remove the mod, open **Setup options** in the launcher and choose **Remove NeonLoop**. Your Steam game and its saves stay in place.
 
 </details>
 
