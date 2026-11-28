@@ -1,8 +1,8 @@
 # Installer source
 
-[Player guide](../../README.md) · [Setup help](../../README.md#setup-help) · [Build guide](../BUILD.md) · [Packaging](../BUILD.md#package-the-windows-installer) · [Component notices](../Effects/Vendor/Notices/Components.md)
+[Player guide](https://github.com/goodtripgoodtip/ROMNeonLoop) · [Setup help](https://github.com/goodtripgoodtip/ROMNeonLoop#setup-help) · [Build guide](../BUILD.md) · [Packaging](../BUILD.md#package-the-windows-installer) · [Component notices](../Effects/Vendor/Notices/Components.md)
 
-If you want to play, [download the Windows installer](../../README.md#start-playing).
+If you want to play, [download the Windows installer](https://github.com/goodtripgoodtip/ROMNeonLoop#start-playing).
 
 <details>
 <summary>How to update the shared installer code</summary>
