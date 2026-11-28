@@ -141,6 +141,7 @@ public sealed record DownloadQuestion(InstallerAsset Asset, int Attempt, int Max
 {
     public bool CanSkip { get; init; }
     public bool CanOpenDownloadLink { get; init; } = true;
+    public bool IsRetry { get; init; }
 }
 
 public enum DownloadChoice { Cancel, Download, UseLocalFile, Skip, UseLocalFolder }
