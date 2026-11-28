@@ -9,7 +9,7 @@ internal sealed class InstallerCheckBox : CheckBox
         CheckedChanged += (_, _) => Invalidate();
     }
 
-    public override Size GetPreferredSize(Size proposedSize) => InstallerChoice.Measure(this);
+    public override Size GetPreferredSize(Size proposedSize) => InstallerChoice.Measure(this, proposedSize);
 
     protected override void OnPaint(PaintEventArgs args) => InstallerChoice.Paint(this, args.Graphics, Checked, radio: false);
 }
@@ -23,19 +23,22 @@ internal sealed class InstallerRadioButton : RadioButton
         CheckedChanged += (_, _) => Invalidate();
     }
 
-    public override Size GetPreferredSize(Size proposedSize) => InstallerChoice.Measure(this);
+    public override Size GetPreferredSize(Size proposedSize) => InstallerChoice.Measure(this, proposedSize);
 
     protected override void OnPaint(PaintEventArgs args) => InstallerChoice.Paint(this, args.Graphics, Checked, radio: true);
 }
 
 internal static class InstallerChoice
 {
+    private const TextFormatFlags WrapText = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
+
     private static int MarkSize(Control control) => Math.Max(20, (int)Math.Ceiling(control.Font.GetHeight() * 0.86));
 
-    internal static Size Measure(Control control)
+    internal static Size Measure(Control control, Size proposedSize)
     {
-        var text = TextRenderer.MeasureText(control.Text, control.Font, Size.Empty, TextFormatFlags.NoPadding);
         int mark = MarkSize(control);
+        int available = proposedSize.Width > mark + 18 ? proposedSize.Width - mark - 18 : int.MaxValue;
+        var text = TextRenderer.MeasureText(control.Text, control.Font, new Size(available, int.MaxValue), WrapText);
         return new Size(mark + 12 + text.Width + 6, Math.Max(mark, text.Height) + 8);
     }
 
@@ -45,7 +48,11 @@ internal static class InstallerChoice
         Color foreground = control.Enabled ? control.ForeColor : SystemColors.GrayText;
         Color accent = control.Enabled ? InstallerTheme.ChoiceAccent : SystemColors.GrayText;
         int size = MarkSize(control);
-        var mark = new Rectangle(2, (control.Height - size) / 2, size - 1, size - 1);
+        int labelWidth = Math.Max(1, control.Width - size - 18);
+        int textHeight = TextRenderer.MeasureText(graphics, control.Text, control.Font,
+            new Size(labelWidth, int.MaxValue), WrapText).Height;
+        int top = Math.Max(0, (control.Height - Math.Max(size, textHeight)) / 2);
+        var mark = new Rectangle(2, top + Math.Max(0, (control.Font.Height - size) / 2), size - 1, size - 1);
         using var border = new Pen(accent, Math.Max(1, size / 14f));
         using var fill = new SolidBrush(accent);
         if (radio)
@@ -70,9 +77,8 @@ internal static class InstallerChoice
         }
         else
             graphics.DrawRectangle(border, mark);
-        var label = new Rectangle(size + 12, 0, Math.Max(0, control.Width - size - 12), control.Height);
-        TextRenderer.DrawText(graphics, control.Text, control.Font, label, foreground,
-            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        var label = new Rectangle(size + 12, top + Math.Max(0, (size - textHeight) / 2), labelWidth, control.Height - top);
+        TextRenderer.DrawText(graphics, control.Text, control.Font, label, foreground, WrapText);
         if (control.Focused)
             ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(control.ClientRectangle, -1, -1));
     }

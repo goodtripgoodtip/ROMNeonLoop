@@ -7,7 +7,6 @@ internal sealed class DownloadPrompt : UserControl
     private readonly DownloadQuestion question;
     private readonly string? manualFileDirectory;
     private readonly Action<DownloadDecision> completed;
-    private readonly Label message = new() { AutoSize = true, MaximumSize = new Size(700, 0), UseMnemonic = false, Margin = new Padding(0, 0, 0, 10) };
     private readonly Button openLink = MakeButton("Open download link");
     private Control layoutPage;
 
@@ -27,28 +26,31 @@ internal sealed class DownloadPrompt : UserControl
         };
         layoutPage = layout;
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var file = new Label
-        {
-            Text = $"{question.Asset.Id} · {question.Asset.Bytes / 1048576d:0.#} MiB", AutoSize = true,
-            UseMnemonic = false, MaximumSize = new Size(700, 0)
-        };
-        Add(layout, file);
-        message.Text = GetMessage();
-        Add(layout, message);
+        var status = InstallerText.Group("Download information");
+        Add(layout, status);
+        InstallerText.Row(status, "File", question.Asset.Id);
+        InstallerText.Row(status, "Size", $"{question.Asset.Bytes / 1048576d:0.#} MiB");
+        if (question.LastError is { } error)
+            InstallerText.Row(status, "What happened", error);
+        InstallerText.Row(status, "What you can do", GetInstructions());
         var more = new LinkLabel { Text = "Show file details", AutoSize = true, Margin = new Padding(0, 3, 0, 6) };
         InstallerTheme.Apply(more);
-        var facts = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1, Visible = false };
+        var facts = InstallerText.Group("File details");
+        facts.Visible = false;
         Add(layout, more);
         Add(layout, facts);
-        Add(facts, ReadOnlyField(question.Asset.FileName, "File name"));
+        InstallerText.Field(facts, "File name", ReadOnlyField(question.Asset.FileName, "File name"));
         if (question.Asset.Url is not null)
         {
-            Add(facts, ReadOnlyField(question.Asset.Url.AbsoluteUri, "Download address"));
+            InstallerText.Field(facts, "Download address", ReadOnlyField(question.Asset.Url.AbsoluteUri, "Download address"));
             if (question.CanOpenDownloadLink)
                 Add(facts, openLink);
         }
-        Add(facts, new Label { Text = "Expected checksum (SHA-256)", AutoSize = true });
-        Add(facts, ReadOnlyField(question.Asset.Sha256, "SHA-256 checksum"));
+        InstallerText.Field(facts, "SHA-256 checksum", ReadOnlyField(question.Asset.Sha256, "SHA-256 checksum"));
+        var linkError = new Label { AutoSize = true, UseMnemonic = false };
+        InstallerText.Field(facts, "Browser error", linkError);
+        var linkErrorRow = linkError.Parent!;
+        linkErrorRow.Visible = false;
         more.LinkClicked += (_, _) =>
         {
             facts.Visible = !facts.Visible;
@@ -67,7 +69,11 @@ internal sealed class DownloadPrompt : UserControl
         auto.Visible = question.CanDownload;
         skip.Visible = question.CanSkip;
         auto.Click += (_, _) => Finish(new DownloadDecision(DownloadChoice.Download));
-        openLink.Click += (_, _) => OpenLink();
+        openLink.Click += (_, _) =>
+        {
+            linkError.Text = OpenLink() ?? "";
+            linkErrorRow.Visible = linkError.Text.Length > 0;
+        };
         choose.Click += (_, _) => ChooseLocalFile();
         folder.Click += (_, _) => ChooseLocalFolder();
         skip.Click += (_, _) => Finish(new DownloadDecision(DownloadChoice.Skip));
@@ -78,28 +84,21 @@ internal sealed class DownloadPrompt : UserControl
         exit.Controls.AddRange([skip, stop]);
         Add(layout, exit);
         Controls.Add(layout);
-        ClientSizeChanged += (_, _) =>
-        {
-            file.MaximumSize = message.MaximumSize = new Size(Math.Max(260, ClientSize.Width - 18), 0);
-        };
     }
 
-    private string GetMessage()
-    {
-        string instructions = !question.CanDownload ? "Choose a local copy." :
-            question.IsRetry ? "If your firewall asks, approve the connection, then choose Retry download. You can also open the download link or use a local copy." :
-            $"Setup can make up to {question.MaxAttempts} attempts. You can also choose a local copy.";
-        return question.LastError is null ? instructions : question.LastError + Environment.NewLine + instructions;
-    }
+    private string GetInstructions() => !question.CanDownload ? "Choose a local copy." :
+        question.IsRetry ? "If your firewall asks, approve the connection, then choose Retry download. You can also open the download link or use a local copy." :
+        $"Setup can make up to {question.MaxAttempts} attempts. You can also choose a local copy.";
 
-    private void OpenLink()
+    private string? OpenLink()
     {
         try
         {
             if (question.CanOpenDownloadLink && question.Asset.Url is not null)
                 using (Process? browser = Process.Start(new ProcessStartInfo(question.Asset.Url.AbsoluteUri) { UseShellExecute = true })) { }
         }
-        catch (Exception error) { message.Text = error.Message; }
+        catch (Exception error) { return error.Message; }
+        return null;
     }
 
     private void ChooseLocalFile()

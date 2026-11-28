@@ -27,7 +27,7 @@ internal sealed class InstallerPathPicker : UserControl
         var use = MakeButton(folders ? "Use this folder" : "Use this file");
         var goBack = MakeButton("Back");
         InstallerTheme.Primary(use);
-        var label = new Label { Text = folders ? "Folder path" : "File path", AutoSize = true };
+        var label = InstallerText.Heading(folders ? "Folder path" : "File path");
         layout.Controls.Add(label, 0, 0);
         layout.SetColumnSpan(label, 2);
         layout.Controls.Add(path, 0, 1);
