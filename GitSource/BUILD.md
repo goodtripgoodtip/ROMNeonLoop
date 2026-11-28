@@ -29,7 +29,7 @@ The soundtrack provenance records the original cue-generation order, source URLs
 Build to a clean folder that has never been used to play NeonLoop. On PowerShell 7, run the [packaging script](Package-Setup.ps1):
 
 ```powershell
-.\Package-Setup.ps1 -Build .\out -Output .\NeonLoop-Setup.exe -Version v0.6.10
+.\Package-Setup.ps1 -Build .\out -Output .\NeonLoop-Setup.exe -Version v0.6.11
 ```
 
 The standard EXE contains the base mod and [corresponding DSP source](Effects/Vendor/Notices/DSP-SOURCE.md). Add cleared soundtrack ZIPs as separate release assets. Each ZIP contains `Effects/bin/MusicPack/<key>/CueCredits.tsv` and one MP3 per cue under `Cues/`. Update the [soundtrack download manifest](Effects/Music/ReleaseAssets.json) with the release URL, ZIP byte size, total expanded file size, and SHA-256 before building. The launcher uses this list for verified downloads and imports.
