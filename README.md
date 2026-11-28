@@ -11,14 +11,14 @@ NeonLoop is an unofficial fan mod built with custom mod code. The downloads cont
 ## Start playing
 
 1. Install **2064: Read Only Memories** on Steam and close the game.
-2. Open **NeonLoop-Setup.exe** and follow the wizard. Select **Play Now** when it finishes.
+2. Open **NeonLoop-Setup.exe** and follow the wizard. When setup is ready, choose **Play Now**, review the preselected gameplay options, and choose **Save and Play**.
 3. Press **F10** in the game to open the NeonLoop menu. Press it again to return to the game.
 
 ## Gameplay and accessibility
 
 ![F8 hotspot hints and action icons show what you can interact with in the apartment.](Screenshots/Showcase-Gameplay.png)
 
-Hover over a hotspot to see its actions. A hollow diamond means you haven’t tried that action. An amber replay arrow marks an action you’ve tried. A mint check marks an action whose known branches you’ve covered. You can still repeat any available action.
+Press **F8** to show or hide hotspot hints. Hover over an object to see its available actions. A hollow diamond means you haven’t tried that action. An amber replay arrow marks an action you’ve tried. A mint check marks an action whose known branches you’ve covered. You can still repeat any available action.
 
 ![In-game dialogue and the F10 accessibility and conversation controls.](Screenshots/Showcase-Dialogue.png)
 
@@ -80,7 +80,7 @@ Easy Install preselects Dark Synthwave. Clear that selection to keep the origina
 - [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_cinematic_sci_fi.zip) · [Scott Buckley](https://www.scottbuckley.com.au/library/)
 - [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.10/neonloop_noir_jazz.zip) · Kevin MacLeod, [Incompetech music catalog](https://www.incompetech.com/music/royalty-free/music.html)
 
-Cutscene conversion can take hours on a CPU. You can play while setup works, skip conversion, or resume it later.
+Cutscene conversion is optional and off by default. A compatible NVIDIA GPU can speed up audio separation with CUDA. If you choose CPU processing, it can take several hours. Once the game and soundtrack are ready, you can play during conversion, skip it, or resume it later.
 
 - If setup can’t find the game, use **Manage → Browse local files** in Steam to find the folder, then choose it in NeonLoop’s **Find game** screen.
 - **Manage downloads and tools** in Setup options shows which setup files you can remove to free space. For new installs, those files and the private game copy are in the **Data** folder inside NeonLoop.
