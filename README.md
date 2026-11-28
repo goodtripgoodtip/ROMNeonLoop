@@ -51,7 +51,7 @@ Give a quiet conversation, a nightclub, and a chase different sounds with **Dark
 - **Add a soundtrack later** through **Get music packs** in the launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
 - **Play sooner** by skipping optional cutscene remixes. You can add them later or play while they’re being prepared.
 
-[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.11/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
+[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.13/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
 
 <details>
 <summary>Find your Steam game or uninstall NeonLoop</summary>
