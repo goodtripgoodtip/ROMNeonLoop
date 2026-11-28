@@ -1,6 +1,6 @@
 # Third-party components
 
-[Player guide](../../../../README.md) · [Build guide](../../../BUILD.md) · [Installer source](../../../InstallerShared/README.md) · [DSP source and GPL notice](DSP-SOURCE.md) · [Soundtrack credits](Soundtracks.md)
+[Player guide](https://github.com/goodtripgoodtip/ROMNeonLoop) · [Build guide](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/BUILD.md) · [Installer source](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/InstallerShared/README.md) · [DSP source and GPL notice](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Vendor/Notices/DSP-SOURCE.md) · [Soundtrack credits](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Vendor/Notices/Soundtracks.md)
 
 | Component | Source and terms |
 | --- | --- |
@@ -12,6 +12,6 @@
 | SweetFX and its AA shaders | [SweetFX](https://github.com/CeeJayDK/SweetFX) and the notices in the shader source |
 | Rubber Band 4.0.0 | [Rubber Band licensing](https://breakfastquay.com/rubberband/license.html). The DSP links the vendored GPL-covered source |
 | Game Setup Kit 0.8.1 | MIT. The setup package includes the license as `LICENSE`. [Game Setup Kit release and source](https://github.com/goodtripgoodtip/GameSetupKit/releases/tag/v0.8.1) |
-| Bandit Infer | [Bandit Infer](https://github.com/openmirlab/bandit-infer), Apache-2.0. See the [pinned cutscene downloads](../../Music/DownloadAssets.json). The separate [checkpoint](https://zenodo.org/records/12701995) is downloaded by the player |
+| Bandit Infer | [Bandit Infer](https://github.com/openmirlab/bandit-infer), Apache-2.0. See the [pinned cutscene downloads](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Music/DownloadAssets.json). The separate [checkpoint](https://zenodo.org/records/12701995) is downloaded by the player |
 
-The [soundtrack credits](Soundtracks.md) and cue edits are listed in each pack’s CueCredits.tsv. Copyrights and license terms for the source music and game remain with their respective holders.
+The [soundtrack credits](https://github.com/goodtripgoodtip/ROMNeonLoop/blob/main/GitSource/Effects/Vendor/Notices/Soundtracks.md) and cue edits are listed in each pack’s CueCredits.tsv. Copyrights and license terms for the source music and game remain with their respective holders.
