@@ -1,13 +1,13 @@
 namespace GameInstaller.WinForms;
 
-internal static class InstallerText
+public static class InstallerText
 {
-    internal static Label Heading(string text) => new BoldLabel
+    public static Label Heading(string text) => new BoldLabel
     {
         Text = text, AutoSize = true, UseMnemonic = false, Margin = new Padding(0, 0, 0, 6)
     };
 
-    internal static TableLayoutPanel Group(string title)
+    public static TableLayoutPanel Group(string title)
     {
         var group = new TableLayoutPanel
         {
@@ -22,20 +22,24 @@ internal static class InstallerText
         return group;
     }
 
-    internal static void Row(TableLayoutPanel group, string label, string value) =>
+    public static void Row(TableLayoutPanel group, string label, string value) =>
         Add(group, new TextRow(label, new Label { Text = value, UseMnemonic = false, AutoSize = true }));
 
-    internal static void Field(TableLayoutPanel group, string label, Control field) =>
+    public static void Field(TableLayoutPanel group, string label, Control field) =>
         Add(group, new TextRow(label, field));
 
-    internal static void FitRows(Control container, int width)
+    public static void FitRows(Control container, int width)
     {
+        width = Math.Max(1, width);
         foreach (Control child in container.Controls)
         {
+            int childWidth = Math.Max(1, width - child.Margin.Horizontal);
             if (child is TextRow row)
-                row.Fit(width);
+                row.Fit(childWidth);
+            else if (child is Label { AutoSize: true } label)
+                label.MaximumSize = new Size(childWidth, 0);
             else
-                FitRows(child, Math.Max(1, width - child.Margin.Horizontal - child.Padding.Horizontal));
+                FitRows(child, childWidth - child.Padding.Horizontal);
         }
     }
 

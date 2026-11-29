@@ -1,6 +1,6 @@
 namespace GameInstaller.WinForms;
 
-internal sealed class InstallerPathPicker : UserControl
+public sealed class InstallerPathPicker : UserControl
 {
     private readonly TextBox path = new() { Dock = DockStyle.Fill, AccessibleName = "File or folder path" };
     private readonly Label status = new() { AutoSize = true, UseMnemonic = false };
@@ -8,7 +8,7 @@ internal sealed class InstallerPathPicker : UserControl
     private readonly bool allowNew;
     private readonly Action<string> choose;
 
-    internal InstallerPathPicker(string? initial, bool folders, Action<string> choose, Action back,
+    public InstallerPathPicker(string? initial, bool folders, Action<string> choose, Action back,
         string pattern = "*", bool allowNew = false)
     {
         this.folders = folders;
@@ -70,7 +70,7 @@ internal sealed class InstallerPathPicker : UserControl
         ClientSizeChanged += (_, _) => status.MaximumSize = new Size(Math.Max(180, ClientSize.Width - 12), 0);
     }
 
-    internal static string? Browse(IWin32Window? owner, string? initial, bool folders, bool allowNew = false,
+    public static string? Browse(IWin32Window? owner, string? initial, bool folders, bool allowNew = false,
         string pattern = "*")
     {
         string? directory = FindStart(initial);
