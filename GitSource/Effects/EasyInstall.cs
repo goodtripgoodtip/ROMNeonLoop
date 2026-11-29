@@ -66,8 +66,10 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
 
     internal static bool HasCandidate(string effects, InstallAsset asset)
     {
-        string candidate = AssetStore.CachedPath(Path.Combine(effects, "bin", "SetupDownloads"), Describe(asset));
-        return PreviousLocations(effects, asset).Append(candidate).Append(Path.Combine(AppContext.BaseDirectory, asset.filename))
+        InstallerAsset item = Describe(asset);
+        string candidate = AssetStore.CachedPath(Path.Combine(effects, "bin", "SetupDownloads"), item);
+        return PreviousLocations(effects, asset).Append(candidate)
+            .Concat(AssetStore.NearbyCandidates(AppContext.BaseDirectory, AppContext.BaseDirectory, item))
             .Any(path => new FileInfo(path) is { Exists: true } info && info.Length == asset.bytes);
     }
 

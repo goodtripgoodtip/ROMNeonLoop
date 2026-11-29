@@ -27,7 +27,7 @@ internal sealed class InstallWizard : Form
     private readonly Label timingText = TextLabel("");
     private readonly System.Windows.Forms.Timer timingTimer = new() { Interval = 1000 };
     private readonly Stopwatch operationTime = new();
-    private readonly CutsceneTiming.StageTiming actionTiming = new();
+    private readonly InstallerStageTiming actionTiming = new();
     private readonly TextBox console = new()
     {
         Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
@@ -60,7 +60,6 @@ internal sealed class InstallWizard : Form
     private CancellationTokenSource cutsceneOperation;
     private CutsceneTiming cutsceneTiming;
     private string timedAction;
-    private long timedCount;
     private Action saveCustom = () => { };
     private string[] customMovies = [];
     private string[] customPacks;
@@ -1799,7 +1798,6 @@ internal sealed class InstallWizard : Form
     {
         activeStep = null;
         timedAction = null;
-        timedCount = 0;
         lastLine = null;
         total.Value = current.Value = 0;
         current.Style = ProgressBarStyle.Marquee;
@@ -1937,15 +1935,14 @@ internal sealed class InstallWizard : Form
                 WriteActivity(clean);
             if (!progress.Visible || count < 0)
                 return;
-            if (count > 0)
+            if (count > 0 && done >= 0 && done <= count)
             {
-                if (timedAction != clean || timedCount != count || done == 0)
+                if (timedAction != clean || actionTiming.Total != count || done < actionTiming.Completed || done == 0)
                 {
                     timedAction = clean;
-                    timedCount = count;
-                    actionTiming.Plan(count, resetRate: true);
+                    actionTiming.Plan(count);
                 }
-                actionTiming.Observe(done, operationTime.Elapsed.TotalSeconds);
+                actionTiming.Observe(done);
             }
             else
                 timedAction = null;
@@ -1968,7 +1965,7 @@ internal sealed class InstallWizard : Form
         bool skipped = cutsceneOperation?.IsCancellationRequested == true && !operation.IsCancellationRequested;
         bool processing = !skipped && cutsceneTiming?.Label != null;
         string estimate = timedAction != null && !processing
-            ? "Current action · " + CutsceneTiming.Format(actionTiming.Remaining(duration.TotalSeconds, active: true)) : "";
+            ? "Current action · " + CutsceneTiming.Format(actionTiming.EstimateRemaining()?.TotalSeconds) : "";
         var lines = new List<string> { "Elapsed · " + elapsed };
         if (estimate.Length != 0)
             lines.Add(estimate);
@@ -2019,7 +2016,7 @@ internal sealed class InstallWizard : Form
     }
 
     private DownloadDecision AskAsset(DownloadQuestion question, CancellationToken token) =>
-        AskDuringSetup<DownloadDecision>(complete => ShowDownloadPrompt(question, session.LocalFiles.LastFolder, complete,
+        AskDuringSetup<DownloadDecision>(complete => ShowDownloadPrompt(question, question.SuggestedDirectory ?? session.LocalFiles.LastFolder, complete,
             cutsceneOperation?.Token == token), token);
 
     private bool AskApproval(string heading, (string Label, string Value)[] rows, CancellationToken token) =>
@@ -2106,9 +2103,7 @@ internal sealed class InstallWizard : Form
             string[] sensitive = [effects, installFolder, session?.Steam.Installed, session?.Steam.Steam,
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), session?.LocalFiles.LastFolder];
             string details = history.Count == 0 ? description.Text : string.Join(Environment.NewLine, history.TakeLast(80));
-            foreach (string path in sensitive.Where(path => !string.IsNullOrWhiteSpace(path)).OrderByDescending(path => path.Length))
-                details = details.Replace(path, "[local folder]", StringComparison.OrdinalIgnoreCase);
-            Clipboard.SetText(details);
+            Clipboard.SetText(InstallerLog.RedactPaths(details, sensitive));
         }
         catch (Exception error) { LogError(error); }
     }
