@@ -20,7 +20,7 @@ For a manual output path, pass **-Output** pointing to a new folder. The build n
 
 For a launcher-only refresh, run `.\Build.ps1 -LauncherOnly -Output '<new folder>'`. It produces the launcher, cutscene setup script, release terms, and runtime notices. Overlay those files on the matching NeonLoop release. When pointed at an existing clean payload, this command also refreshes its soundtrack download links. If the runtime is already cached, pass `-NuGetConfig .\NuGet.Offline.Config` to build without contacting package sources. Use `-LauncherRuntimeVersion` if you need to select a specific cached runtime version.
 
-The launcher compiles the vendored [Game Setup Kit 0.8.1 source](InstallerShared/README.md) directly. A separate kit installation is unnecessary.
+The launcher compiles the vendored [Game Setup Kit 0.8.2 source](InstallerShared/README.md) directly. A separate kit installation is unnecessary.
 
 The soundtrack provenance records the original cue-generation order, source URLs, local input checksums, and cue credits. [Soundtrack rebuild reference](Provenance/README.md)
 
@@ -31,7 +31,7 @@ For approved network downloads, [AssetStore](InstallerShared/Core/AssetStore.cs)
 Build to a clean folder that has never been used to play NeonLoop. On PowerShell 7, run:
 
 ```powershell
-.\Package-Setup.ps1 -Build .\out -Output .\NeonLoop-Setup.exe -Version v0.6.14
+.\Package-Setup.ps1 -Build .\out -Output .\NeonLoop-Setup.exe -Version v0.6.15
 ```
 
 The standard EXE contains the base mod and DSP source. Add cleared soundtrack ZIPs as separate release assets. Each ZIP contains `Effects/bin/MusicPack/<key>/CueCredits.tsv` and one MP3 per cue under `Cues/`. Update `Effects/Music/ReleaseAssets.json` with the release URL, ZIP byte size, total expanded file size, and SHA-256 before building. The launcher uses this list for verified downloads and imports.
