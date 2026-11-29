@@ -68,4 +68,4 @@ An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip)
 [Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md) · [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) ([MIT License](GitSource/InstallerShared/LICENSE))
 
 
-If this project helped you, you can [Buy me a coffee on Patreon](https://www.patreon.com/17222283/join) for **$5/month**.
+[Buy me a coffee on Patreon for $5](https://www.patreon.com/17222283/join).
