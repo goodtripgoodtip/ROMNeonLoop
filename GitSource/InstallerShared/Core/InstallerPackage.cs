@@ -44,6 +44,7 @@ public sealed class InstallerPackage
     public string Version { get; }
     public bool Offline { get; }
     public string Fingerprint { get; }
+    public string? InstalledLauncherFingerprint => files.TryGetValue(LauncherName, out Entry? launcher) ? launcher.Sha256 : null;
 
     public Task CopyLauncherAsync(string target, CancellationToken cancellationToken = default) => HasLauncher
         ? ExtractLauncherAsync(Path.GetFullPath(target), cancellationToken)
@@ -151,7 +152,8 @@ public sealed class InstallerPackage
     internal bool HasLauncher => files.ContainsKey(LauncherName);
 
     internal PreparedPackage PreparedPayload() => new(Version, Fingerprint, files.Values
-        .Where(file => file.Name.StartsWith("Payload/", StringComparison.Ordinal)).Select(file => new OwnedFile(file.Name[8..], file.Bytes, file.Sha256)).ToArray());
+        .Where(file => file.Name.StartsWith("Payload/", StringComparison.Ordinal)).Select(file => new OwnedFile(file.Name[8..], file.Bytes, file.Sha256)).ToArray())
+        { Offline = this.Offline };
 
     internal bool MatchesLauncher(string hash) => files.TryGetValue(LauncherName, out Entry? entry) &&
         entry.Sha256.Equals(hash, StringComparison.OrdinalIgnoreCase);
@@ -164,17 +166,72 @@ public sealed class InstallerPackage
     internal async Task PreparePayloadAsync(string destination, CancellationToken token)
     {
         InstallFiles.CheckNoLinks(destination);
-        using FileStream input = File.OpenRead(Executable);
-        using var archive = new ZipArchive(new PackageSection(input, offset, length), ZipArchiveMode.Read);
-        foreach (Entry entry in files.Values.Where(file => file.Name.StartsWith("Payload/", StringComparison.Ordinal)))
+        PreparedPackage expected = PreparedPayload();
+        if (Directory.Exists(destination) && await MatchesPayloadAsync(destination, expected, token).ConfigureAwait(false))
+            return;
+
+        string staged = destination + $".preparing-{Guid.NewGuid():N}";
+        InstallFiles.CheckNoLinks(staged);
+        Directory.CreateDirectory(staged);
+        try
         {
-            string target = InstallFiles.Under(destination, entry.Name[8..]);
-            InstallFiles.CheckNoLinks(target);
-            if (File.Exists(target) && new FileInfo(target).Length == entry.Bytes &&
-                entry.Sha256.Equals(await InstallFiles.HashAsync(target, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
-                continue;
-            await ExtractAsync(archive, entry, target, token).ConfigureAwait(false);
+            using FileStream input = File.OpenRead(Executable);
+            using var archive = new ZipArchive(new PackageSection(input, offset, length), ZipArchiveMode.Read);
+            foreach (Entry entry in files.Values.Where(file => file.Name.StartsWith("Payload/", StringComparison.Ordinal)))
+                await ExtractAsync(archive, entry, InstallFiles.Under(staged, entry.Name[8..]), token).ConfigureAwait(false);
+
+            token.ThrowIfCancellationRequested();
+            InstallFiles.CheckNoLinks(destination);
+            string? previous = null;
+            if (Directory.Exists(destination))
+            {
+                previous = destination + $".previous-{Guid.NewGuid():N}";
+                Directory.Move(destination, previous);
+            }
+            try { Directory.Move(staged, destination); }
+            catch
+            {
+                if (previous is not null && !Path.Exists(destination))
+                    Directory.Move(previous, destination);
+                throw;
+            }
         }
+        finally
+        {
+            if (Directory.Exists(staged))
+                Directory.Delete(staged, recursive: true);
+        }
+    }
+
+    internal static async Task<bool> MatchesPayloadAsync(string directory, PreparedPackage package, CancellationToken token)
+    {
+        InstallFiles.CheckNoLinks(directory);
+        if (!Directory.Exists(directory))
+            return package.Files.Length == 0 && !File.Exists(directory);
+        var files = new Dictionary<string, OwnedFile>(StringComparer.OrdinalIgnoreCase);
+        var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (OwnedFile file in package.Files)
+        {
+            string path = InstallFiles.Under(directory, file.Path);
+            if (!files.TryAdd(path, file))
+                return false;
+            for (string? parent = Path.GetDirectoryName(path); parent is not null && InstallFiles.IsInside(parent, directory);
+                parent = Path.GetDirectoryName(parent))
+                directories.Add(parent);
+        }
+        foreach (var item in InstallFiles.Tree(directory, token))
+        {
+            if (item.Directory)
+            {
+                if (!directories.Remove(item.Path))
+                    return false;
+                continue;
+            }
+            if (!files.Remove(item.Path, out OwnedFile? expected) || new FileInfo(item.Path).Length != expected.Bytes ||
+                !expected.Sha256.Equals(await InstallFiles.HashAsync(item.Path, token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return files.Count == 0 && directories.Count == 0;
     }
 
     private static async Task WriteArchiveAsync(string zip, string payload, InstallerPackageOptions options, CancellationToken token)
@@ -250,10 +307,12 @@ public sealed class InstallerPackage
     {
         InstallFiles.CheckSegment(manifest.ProductId);
         ArgumentException.ThrowIfNullOrWhiteSpace(manifest.Version);
+        if (manifest.Files is null)
+            throw new InvalidDataException("The setup manifest is missing its file list.");
         var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ManifestName };
         foreach (Entry file in manifest.Files)
         {
-            if (!(file.Name == LauncherName || file.Name.StartsWith("Payload/", StringComparison.Ordinal) ||
+            if (file is null || string.IsNullOrWhiteSpace(file.Name) || !(file.Name == LauncherName || file.Name.StartsWith("Payload/", StringComparison.Ordinal) ||
                   (manifest.Offline && file.Name.StartsWith("Assets/", StringComparison.Ordinal))) ||
                 file.Name.Contains('\\') || file.Name.Split('/').Any(segment => segment is "" or "." or "..") ||
                 file.Bytes < 0 || !InstallFiles.IsHash(file.Sha256) || !entries.Add(file.Name))
@@ -264,6 +323,10 @@ public sealed class InstallerPackage
             if (item.Length != file.Bytes)
                 throw new InvalidDataException("The setup archive and manifest disagree about file size.");
         }
+        foreach (string name in entries)
+            for (int slash = name.IndexOf('/'); slash >= 0; slash = name.IndexOf('/', slash + 1))
+                if (entries.Contains(name[..slash]))
+                    throw new InvalidDataException("The setup archive uses the same path as both a file and a folder.");
         if (archive.Entries.Count != entries.Count || !entries.SetEquals(archive.Entries.Select(entry => entry.FullName)))
             throw new InvalidDataException("The setup archive contains duplicate or unlisted files.");
     }

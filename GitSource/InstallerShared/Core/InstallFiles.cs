@@ -57,8 +57,7 @@ internal static class InstallFiles
         }
     }
 
-    internal static IEnumerable<(string Path, bool Directory)> Tree(string root, CancellationToken token, bool preserveLinks = false,
-        string? exclude = null)
+    internal static IEnumerable<(string Path, bool Directory)> Tree(string root, CancellationToken token, bool preserveLinks = false, string? exclude = null)
     {
         CheckNoLinks(root);
         var folders = new Stack<string>();

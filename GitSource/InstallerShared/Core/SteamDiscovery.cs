@@ -41,7 +41,7 @@ internal static class SteamDiscovery
 
         string library = Named(manual, "steamapps") ? manual : Named(manual, "common") && parent is not null && Named(parent, "steamapps")
             ? parent : Path.Combine(manual, "steamapps");
-        if (ReadManifest(library, appId) is { } installed)
+        if (ReadManifest(library, appId) is { } installed && Directory.Exists(installed.Directory))
             return await ValidateAsync(spec, installed.Directory, installed.Build, token).ConfigureAwait(false);
         if (UnlistedGame(spec, library) is { } fallback)
             return await ValidateAsync(spec, fallback, null, token).ConfigureAwait(false);

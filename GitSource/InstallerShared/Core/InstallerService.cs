@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace GameInstaller;
 
@@ -40,6 +38,9 @@ public sealed partial class InstallerService
             InstallFiles.RequireSeparate(runtime, stateDirectory);
             InstallFiles.RequireSeparate(runtime, productDirectory);
         }
+        if (runtime is null && definition.Managed?.ConsolidateStorage == true && SamePath(stateDirectory, productDirectory) &&
+            !new InstallStore(stateDirectory, definition.Id).HasLegacyRuntime())
+            runtime = InstallStore.CentralRuntime(stateDirectory);
         store = new InstallStore(stateDirectory, definition.Id, runtime);
         if (recorded is not null)
             store.ValidateRuntimeOwner();
@@ -73,58 +74,110 @@ public sealed partial class InstallerService
     public async Task<InstallerStatus> InspectAsync(string? sourceGameDirectory = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        store.EnsureCurrentRuntime();
+        InstallState state = store.ReadState();
+        InstallReceipt? active = store.ReadReceipt(state.Active);
         ResolvedGame? source = null;
         string? problem = null;
-        try { source = await FindSourceAsync(sourceGameDirectory, cancellationToken).ConfigureAwait(false); }
+        try { source = await FindSourceForInstallationAsync(sourceGameDirectory, active?.SourceDirectory, cancellationToken).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             problem = error.Message;
         }
-        InstallReceipt? active = store.ReadReceipt(store.ReadState().Active);
         SetupSession? session = definition.Managed is null ? null : store.ReadSession();
         bool canLaunch = active?.Launch is not null && IsUsable(active) && (session is not { Complete: false, LimitedPlayAccepted: false });
         WindowsInstallState? windows = definition.Managed is null ? null : store.ReadWindows();
-        return new InstallerStatus(productDirectory, source, problem, active?.Version, active?.Components ?? [], canLaunch)
+        return new InstallerStatus(productDirectory, source, problem, active?.Version, active is null ? [] : InstalledComponents(active, state), canLaunch)
         {
             RuntimeDirectory = store.Runtime, CanRemove = active is not null || windows is not null ||
                 store.Generations().Any(id => store.ReadReceipt(id) is not null) || session is not null,
             SettingsPending = active is not null && definition.Settings.Count > 0 && store.ReadSettings() is null,
             Shortcuts = windows?.Registration?.Shortcuts, Network = windows?.Network ?? InstallerNetworkChoice.Unchanged,
             PendingRequest = session is { Complete: false } ? session.Request : null,
-            LimitedPlayAccepted = session?.LimitedPlayAccepted == true
+            LimitedPlayAccepted = session?.LimitedPlayAccepted == true,
+            VersionRelation = VersionRelation(active?.Version, definition.Version),
+            CanMigrateStorage = CanMigrateStorage(active, windows)
         };
     }
 
-    public async Task<InstallReview> PreviewAsync(InstallRequest request, CancellationToken cancellationToken = default)
+    public Task<InstallReview> PreviewAsync(InstallRequest request, CancellationToken cancellationToken = default) =>
+        PreviewCoreAsync(request, null, cancellationToken);
+
+    private async Task<InstallReview> PreviewCoreAsync(InstallRequest request, string? resumeIdentity, CancellationToken cancellationToken,
+        string? savedSourceDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         request = NormalizeRequest(request);
+        store.EnsureCurrentRuntime();
+        store.VerifyRuntimeLocation();
+        InstallState state = store.ReadState();
+        InstallReceipt? active = store.ReadReceipt(state.Active);
+        EnsureInstallVersion(request, active);
+        if (request.Intent == InstallIntent.Upgrade)
+        {
+            if (request.Mode == SetupMode.Easy || request.Components is null)
+                request = request with { Components = AvailableComponents(active!.Components.Concat(state.BackgroundSelection ?? [])) };
+            if (request.Mode == SetupMode.Easy)
+                request = request with { AllowCapabilityChecks = false, Shortcuts = null };
+        }
         if (request.Intent == InstallIntent.AddComponents)
         {
-            InstallReceipt active = store.ReadReceipt(store.ReadState().Active) ?? throw new InvalidOperationException("Install the base package first.");
+            if (active is null)
+                throw new InvalidOperationException("Install the base package first.");
             string[] chosenGroups = definition.Components.Where(item => request.Components?.Contains(item.Id) == true &&
                 definition.ComponentGroups.Any(group => group.Exclusive && group.Id == item.GroupId)).Select(item => item.GroupId!).ToArray();
-            request = request with { Components = active.Components.Where(id => definition.Components.Any(item => item.Id == id && !chosenGroups.Contains(item.GroupId)))
+            request = request with { Components = InstalledComponents(active, state).Where(id => definition.Components.Any(item => item.Id == id && !chosenGroups.Contains(item.GroupId)))
                 .Concat(request.Components ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
         }
         InstallerComponent[] selected = SelectComponents(request.Components);
-        ResolvedGame? source = await FindSourceAsync(request.SourceGameDirectory, cancellationToken).ConfigureAwait(false);
-        request = request with { Components = Array.AsReadOnly(selected.Select(component => component.Id).ToArray()) };
+        if (request.LocalAsset is { } local && (request.Intent != InstallIntent.AddComponents || !selected.Any(component =>
+            component.ImportAssetId?.Equals(local.AssetId, StringComparison.OrdinalIgnoreCase) == true)))
+            throw new ArgumentException("The supplied file must belong to one of the selected optional packs.", nameof(request));
+        ResolvedGame? source = await FindSourceForInstallationAsync(request.SourceGameDirectory, savedSourceDirectory ?? active?.SourceDirectory,
+            cancellationToken).ConfigureAwait(false);
+        string? stamp = SourceStamp(source);
+        request = request with { Components = Array.AsReadOnly(selected.Select(component => component.Id).ToArray()), SourceGameDirectory = source?.Directory };
+        Dictionary<string, OwnedFile[]> retained = request.Intent is InstallIntent.Upgrade or InstallIntent.AddComponents
+            ? await FindRetainedComponentsAsync(active, stamp, selected, cancellationToken).ConfigureAwait(false) : new();
         var actions = new List<InstallReviewAction>();
+        bool preserveBlocks = HasPrivateNetwork && request.Network == InstallerNetworkChoice.Unchanged &&
+            store.ReadWindows()?.Network == InstallerNetworkChoice.BlockOutbound;
+        if (request.Intent == InstallIntent.Upgrade)
+            actions.Add(new("Upgrade in place", $"Upgrade from {active!.Version} to {definition.Version}. Keep the current installation available until the replacement is ready."));
+        if (preserveBlocks)
+            actions.Add(new("Preserve network privacy", "If the private game copy changes, review its new outbound block rules before requesting Windows permission."));
+        long sourceBytes = 0;
         if (definition.Mode == InstallMode.PrivateGameCopy)
         {
-            long sourceBytes = 0;
             foreach (var item in InstallFiles.Tree(source!.Directory, cancellationToken))
                 if (!item.Directory)
                     sourceBytes += new FileInfo(item.Path).Length;
-            actions.Add(new("Stage the private game copy", $"Read {sourceBytes:N0} bytes from {source.Directory} if a prepared base cannot be reused. Write the staged copy under {store.Root}."));
+            actions.Add(new("Stage the private game copy", $"Read {sourceBytes:N0} bytes from {source.Directory} if a prepared base cannot be reused. Write the staged copy under {store.Staging}."));
         }
         var reviewAssets = new List<InstallReviewAsset>();
         DescribeContent("Base package", definition.Required, request, actions, reviewAssets);
         foreach (InstallerComponent component in selected)
         {
+            if (component.BackgroundPreparation is not null && active is not null && active.SourceStamp == stamp &&
+                await HasVerifiedPreparationAsync(component, active, cancellationToken).ConfigureAwait(false))
+            {
+                actions.Add(new(component.Name, "Keep the completed optional preparation."));
+                continue;
+            }
+            if (component.BackgroundPreparation is not null && request.Intent == InstallIntent.Upgrade && request.Mode == SetupMode.Easy)
+            {
+                actions.Add(new(component.Name, "Leave optional preparation for a separate setup review."));
+                continue;
+            }
+            if (retained.ContainsKey(component.Id))
+            {
+                actions.Add(new(component.Name, "Keep the verified files from the installed version."));
+                continue;
+            }
             string description = component.Description ?? "Apply the selected component.";
+            if (component.BackgroundPreparation is { } work)
+                description += $" Runs after the game is ready to play. {work.Description}";
             if (component.AllowSkip)
                 description += " Setup can skip this component and report the reason.";
             actions.Add(new(component.Name, description));
@@ -137,8 +190,13 @@ public sealed partial class InstallerService
         if (definition.Managed is not null)
             actions.Add(new("Windows integration", $"Register the launcher and chosen shortcuts for {productDirectory}."));
         actions.Add(new("Activate the installation", $"Record installed files and activate the completed game under {store.Runtime}. Play is a separate action."));
-        return new InstallReview(definition, package, request, productDirectory, source, SourceStamp(source), actions.ToArray(),
-            reviewAssets.DistinctBy(asset => asset.Id, StringComparer.OrdinalIgnoreCase).ToArray(), FreeBytes());
+        var storage = new InstallerStoragePlan(productDirectory, store.Runtime, store.Data, store.Cache, store.SettingsFile, sourceBytes, FreeBytes());
+        return new InstallReview(definition, package, request, productDirectory, source, stamp, actions.ToArray(),
+            reviewAssets.DistinctBy(asset => asset.Id, StringComparer.OrdinalIgnoreCase).ToArray(), storage, active, retained.Keys.ToArray(), resumeIdentity)
+        {
+            NoticePreviouslyAccepted = request.Intent == InstallIntent.Upgrade && definition.Notice is { } notice && AcceptedNotice(notice),
+            PreservesOutboundBlocks = preserveBlocks
+        };
     }
 
     public Task<InstallResult> InstallReviewedAsync(InstallReview review, IInstallerInteraction? interaction = null,
@@ -147,9 +205,9 @@ public sealed partial class InstallerService
         ArgumentNullException.ThrowIfNull(review);
         if (!ReferenceEquals(review.Definition, definition) || !SamePath(review.ProductDirectory, productDirectory) || !SamePath(review.PackageDirectory, package))
             throw new ArgumentException("This review belongs to a different installer definition, package, or destination.", nameof(review));
-        if (review.Notice is { } notice && acceptedNoticeVersion != notice.Version)
+        if (review.Notice is { } notice && acceptedNoticeVersion != notice.Version && !(review.NoticePreviouslyAccepted && AcceptedNotice(notice)))
             throw new InvalidOperationException("Explicit acceptance of the reviewed release terms is required before installing.");
-        return InstallCoreAsync(review.Request, review, interaction, progress, cancellationToken);
+        return InstallCoreAsync(review.Request, review, interaction, progress, cancellationToken, acceptedNoticeVersion);
     }
 
     public Task<InstallResult> InstallAsync(InstallRequest request, IInstallerInteraction? interaction = null,
@@ -158,14 +216,15 @@ public sealed partial class InstallerService
         ArgumentNullException.ThrowIfNull(request);
         if (definition.Notice is not null)
             throw new InvalidOperationException("Use the reviewed install flow to show and accept the release terms.");
-        if (request.DownloadPolicy == InstallDownloadPolicy.ApproveReviewed || request.Intent != InstallIntent.Install ||
+        if (request.DownloadPolicy is InstallDownloadPolicy.ApproveReviewed or InstallDownloadPolicy.OfflineUntilApprovedRoute ||
+            request.LocalAsset is not null || request.Intent != InstallIntent.Install ||
             request.Network != InstallerNetworkChoice.Unchanged)
             throw new ArgumentException("Review the installation before approving downloads or managed changes.", nameof(request));
         return InstallCoreAsync(request, null, interaction, progress, cancellationToken);
     }
 
     private async Task<InstallResult> InstallCoreAsync(InstallRequest request, InstallReview? review, IInstallerInteraction? interaction,
-        IProgress<InstallerProgress>? progress, CancellationToken cancellationToken)
+        IProgress<InstallerProgress>? progress, CancellationToken cancellationToken, string? acceptedNoticeVersion = null)
     {
         var events = new InstallerEvents(logger, progress);
         try
@@ -183,26 +242,49 @@ public sealed partial class InstallerService
                 throw new InvalidOperationException("The source game changed after review. Review the installation again.");
             using FileStream operation = store.OpenLock();
             EnsureNoGame();
+            InstallState state = store.ReadState();
+            InstallReceipt? active = store.ReadReceipt(state.Active);
+            EnsureInstallVersion(request, active);
+            if (review is not null && (review.ActiveGeneration != active?.Id ||
+                review.ResumeIdentity is { } identity && identity != SessionIdentity(store.ReadSession())))
+                throw new InvalidOperationException("The installation or unfinished setup changed after review. Open a new review.");
+            if (review?.Notice is { } terms && acceptedNoticeVersion != terms.Version && !AcceptedNotice(terms))
+                throw new InvalidOperationException("The saved terms acceptance changed. Open a new review.");
             if (definition.Managed is not null)
                 store.EnsureManagedOwner();
             store.EnsureRuntime();
             if (review?.Notice is { } notice)
             {
-                string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notice.Text)));
+                string hash = NoticeHash(notice);
                 store.RecordAcceptance(new NoticeAcceptance(notice.Version, hash, definition.Version, DateTimeOffset.UtcNow));
                 events.Log("Agreement", $"Accepted {notice.Title}, version {notice.Version}, SHA-256 {hash}.");
             }
             if (source is not null)
                 events.Log("Install", $"Source game: {source.Directory}. Build: {source.BuildId ?? "manual"}.");
 
-            InstallState state = store.ReadState();
-            InstallReceipt? active = store.ReadReceipt(state.Active);
+            if (request.Intent == InstallIntent.Upgrade)
+                return await UpgradeAsync(request, review!, active!, state, source, stamp, selected, interaction, events, cancellationToken).ConfigureAwait(false);
+
+            InstallerComponent[] jobs = selected.Where(component => component.BackgroundPreparation is not null).ToArray();
+            selected = selected.Where(component => component.BackgroundPreparation is null).ToArray();
+            Dictionary<string, OwnedFile[]>? retained = request.Intent == InstallIntent.AddComponents
+                ? await FindRetainedComponentsAsync(active, stamp, selected, cancellationToken).ConfigureAwait(false) : null;
+            if (retained is not null && !review!.RetainedComponents.SequenceEqual(retained.Keys, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Installed optional content changed after review. Open a new review.");
             string[] selection = selected.Select(component => component.Id).ToArray();
-            if (definition.Managed is not null)
-                store.WriteSession(new SetupSession(request, Complete: false));
-            if (request.Intent != InstallIntent.Reinstall && CanReuse(active, stamp, selection, cancellationToken))
+            SetupSession? previousPending = (request.Intent == InstallIntent.AddComponents || review?.IsResume == true) &&
+                store.ReadSession() is { Complete: false } pending ? pending : null;
+            string[] installedBefore = active is null ? [] : InstalledComponents(active, state);
+            if (PlanSetupSession(request, previousPending, installedBefore, unfinished: true,
+                mayPlay: previousPending?.LimitedPlayAccepted == true) is { } started)
+                store.WriteSession(started);
+            bool reuse = request.Intent != InstallIntent.Reinstall && CanReuse(active, stamp, selection, cancellationToken);
+            if (reuse && jobs.Length == 0)
             {
-                await CompleteSetupAsync(active!, request, interaction, true, cancellationToken).ConfigureAwait(false);
+                await ApplySetupIntegrationAsync(active!, request, interaction, cancellationToken).ConfigureAwait(false);
+                InstallState completed = store.ReadState() with { BackgroundSelection = [] };
+                store.WriteState(completed with { Session = PlanSetupSession(request, previousPending, active!.Components, unfinished: false,
+                    mayPlay: previousPending?.LimitedPlayAccepted == true) });
                 events.Log("Install", "The requested install is ready.");
                 events.Stage("Installation ready", null, total, total);
                 return Result(active!);
@@ -216,14 +298,18 @@ public sealed partial class InstallerService
             }
             else if (retainedPackage is not null)
                 await CheckRetainedPackageAsync(retainedPackage, cancellationToken).ConfigureAwait(false);
+            state = store.ReadState();
             var assets = new AssetStore(Path.Combine(store.Cache, "Downloads"), package, interaction, events, request.DownloadPolicy, review?.Assets)
-            { EmbeddedPackage = bundle, FallbackDirectory = bundle is null && retainedPackage is null ? null : loosePackage };
+            { EmbeddedPackage = bundle, FallbackDirectory = bundle is null && retainedPackage is null ? null : loosePackage, LocalAsset = request.LocalAsset };
+            if (reuse)
+                return await FinishInstallAsync(active!, source, request, jobs, assets, interaction, events, [], total, cancellationToken,
+                    previousActiveId: active!.Id, previousPending: previousPending).ConfigureAwait(false);
             InstallReceipt? baseline = store.ReadReceipt(state.Base);
             if (request.Intent == InstallIntent.Reinstall || !CanReuse(baseline, stamp, [], cancellationToken))
             {
                 EnsureFreeForCopy(source, cancellationToken);
                 baseline = await BuildAsync(source, stamp, [], assets, events, request.AllowCapabilityChecks, interaction, cancellationToken).ConfigureAwait(false);
-                state = new InstallState(active is not null && IsUsable(active) ? active.Id : baseline.Id, baseline.Id);
+                state = state with { Active = active is not null && IsUsable(active) ? active.Id : baseline.Id, Base = baseline.Id };
                 store.WriteState(state);
                 events.Log("Install", "Base package is ready.");
             }
@@ -241,7 +327,7 @@ public sealed partial class InstallerService
                 try
                 {
                     next = await BuildAsync(source, stamp, remaining.ToArray(), assets, events, request.AllowCapabilityChecks,
-                        interaction, cancellationToken, baseline, selected).ConfigureAwait(false);
+                        interaction, cancellationToken, baseline, selected, active, retained).ConfigureAwait(false);
                     break;
                 }
                 catch (OptionalComponentFailed failure)
@@ -255,13 +341,8 @@ public sealed partial class InstallerService
                 next = active;
             cancellationToken.ThrowIfCancellationRequested();
             events.Stage("Activate installation", "Review the result", total - 1, total);
-            if (state.Active != next.Id)
-                store.WriteState(state with { Active = next.Id });
-            await CompleteSetupAsync(next, request, interaction, skipped.Count == 0, cancellationToken).ConfigureAwait(false);
-            events.Log("Install", $"Installed {definition.Name} {next.Version}.");
-            events.Stage("Installation ready", null, total, total);
-            events.Report("Installation ready", 1, 1);
-            return Result(next) with { SkippedComponents = skipped.AsReadOnly() };
+            return await FinishInstallAsync(next, source, request, jobs, assets, interaction, events, skipped, total, cancellationToken,
+                previousActiveId: active?.Id, previousPending: previousPending).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -277,15 +358,24 @@ public sealed partial class InstallerService
 
     public async Task<int> LaunchAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using FileStream operation = store.OpenLock();
+        return await LaunchCoreAsync(null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> LaunchCoreAsync(string? expectedGeneration, CancellationToken cancellationToken)
+    {
         var events = new InstallerEvents(logger, null);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using FileStream operation = store.OpenLock();
             EnsureNoGame();
             if (definition.Managed is not null && store.ReadSession() is { Complete: false, LimitedPlayAccepted: false })
                 throw new InvalidOperationException("Resume setup or explicitly continue with the features already installed.");
-            InstallReceipt active = store.ReadReceipt(store.ReadState().Active) ?? throw new InvalidOperationException("Install the game or mod before launching it.");
+            InstallState state = store.ReadState();
+            InstallReceipt active = store.ReadReceipt(state.Active) ?? throw new InvalidOperationException("Install the game or mod before launching it.");
+            if (expectedGeneration is not null && (active.Id != expectedGeneration || definition.Settings.Count > 0 && store.ReadSettings() is null))
+                throw new InvalidOperationException("Finish first-launch settings for this installation before playing.");
             InstalledLaunch launch = active.Launch ?? throw new InvalidOperationException("This installer does not have a launch action.");
             LaunchDefinition? hooks = active.Version == definition.Version ? definition.Launch : null;
             string executable = GetLaunchPath(active, launch) ?? throw new InvalidOperationException("The source game folder is unavailable.");
@@ -300,7 +390,7 @@ public sealed partial class InstallerService
             InstallFiles.CheckNoLinks(store.Data);
             Directory.CreateDirectory(store.Data);
             var context = new InstallerLaunchContext(installDirectory, store.Data, active.SourceDirectory, null)
-            { SettingsFile = definition.Settings.Count == 0 ? null : store.SettingsFile };
+            { SettingsFile = definition.Settings.Count == 0 ? null : store.SettingsFile, PreparedContent = BackgroundPaths(active, state) };
             if (hooks?.BeforeLaunchAsync is { } beforeLaunch)
                 await beforeLaunch(context, cancellationToken).ConfigureAwait(false);
 
@@ -382,7 +472,12 @@ public sealed partial class InstallerService
                 store.FinishRemoval(id);
             }
             if (definition.Managed is not null)
+            {
+                RemoveResult prepared = await RemovePreparedComponentsAsync(events, cancellationToken).ConfigureAwait(false);
+                removed += prepared.RemovedFiles;
+                preserved += prepared.PreservedFiles;
                 await FinishSetupRemovalAsync(interaction, cancellationToken).ConfigureAwait(false);
+            }
             events.Log("Remove", $"Removed {removed:N0} files. Preserved {preserved:N0} modified or untracked files in install folders.");
             events.Report("Removal complete", 1, 1);
             return new RemoveResult(removed, preserved);
@@ -396,7 +491,8 @@ public sealed partial class InstallerService
 
     private async Task<InstallReceipt> BuildAsync(ResolvedGame? source, string? stamp, InstallerComponent[] selected, AssetStore assets,
         InstallerEvents events, bool allowChecks, IInstallerInteraction? interaction, CancellationToken token,
-        InstallReceipt? baseline = null, InstallerComponent[]? originalSelection = null)
+        InstallReceipt? baseline = null, InstallerComponent[]? originalSelection = null, InstallReceipt? upgradeSource = null,
+        Dictionary<string, OwnedFile[]>? retained = null)
     {
         string id = Guid.NewGuid().ToString("N");
         string stage = store.NewStage(id);
@@ -427,6 +523,11 @@ public sealed partial class InstallerService
                 InstallerComponent component = selected[index];
                 InstallerComponent[] plan = originalSelection ?? selected;
                 events.Stage(component.Name, NextStage(selected, index + 1), Array.IndexOf(plan, component) + 1, plan.Length + 2);
+                if (upgradeSource is not null && retained?.TryGetValue(component.Id, out OwnedFile[]? filesToKeep) == true)
+                {
+                    await CopyRetainedComponentAsync(upgradeSource, filesToKeep, content, token).ConfigureAwait(false);
+                    continue;
+                }
                 try
                 {
                     await ApplyAsync(component.Content, component.Id, content, source, stamp,
@@ -442,21 +543,12 @@ public sealed partial class InstallerService
             if (definition.Launch is { Target: LaunchTarget.Installed } launch && !File.Exists(InstallFiles.Under(content, launch.Executable)))
                 throw new InvalidDataException("The package did not prepare the configured launch executable.");
             events.Report("Recording installed files");
-            var files = new List<OwnedFile>();
-            var directories = new List<string>();
-            foreach (var item in InstallFiles.Tree(content, token))
-            {
-                string relative = Path.GetRelativePath(content, item.Path);
-                if (item.Directory)
-                    directories.Add(relative);
-                else
-                    files.Add(new OwnedFile(relative, new FileInfo(item.Path).Length, await InstallFiles.HashAsync(item.Path, token).ConfigureAwait(false)));
-            }
+            (OwnedFile[] files, string[] directories) = await RecordContentAsync(content, token).ConfigureAwait(false);
             InstalledLaunch? installedLaunch = definition.Launch is { } launchSpec
                 ? new InstalledLaunch(launchSpec.Executable, launchSpec.Target, launchSpec.WorkingDirectory, launchSpec.Arguments.ToArray(),
                     launchSpec.Environment.ToDictionary(pair => pair.Key, pair => pair.Value)) : null;
             var receipt = new InstallReceipt(id, definition.Id, definition.Version, source?.Directory, stamp,
-                selected.Select(component => component.Id).ToArray(), files.ToArray(), directories.ToArray(), installedLaunch);
+                selected.Select(component => component.Id).ToArray(), files, directories, installedLaunch);
             token.ThrowIfCancellationRequested();
             store.Promote(stage, receipt);
             return receipt;
@@ -466,6 +558,21 @@ public sealed partial class InstallerService
             if (Directory.Exists(stage))
                 TryCleanStage(stage, events);
         }
+    }
+
+    private static async Task<(OwnedFile[] Files, string[] Directories)> RecordContentAsync(string content, CancellationToken token)
+    {
+        var files = new List<OwnedFile>();
+        var directories = new List<string>();
+        foreach (var item in InstallFiles.Tree(content, token))
+        {
+            string relative = Path.GetRelativePath(content, item.Path);
+            if (item.Directory)
+                directories.Add(relative);
+            else
+                files.Add(new OwnedFile(relative, new FileInfo(item.Path).Length, await InstallFiles.HashAsync(item.Path, token).ConfigureAwait(false)));
+        }
+        return (files.ToArray(), directories.ToArray());
     }
 
     private async Task<bool> BaselineMatchesAsync(InstallReceipt baseline, InstallerEvents events, CancellationToken token)
@@ -496,7 +603,7 @@ public sealed partial class InstallerService
 
     private async Task ApplyAsync(InstallContent content, string label, string destination, ResolvedGame? source, string? stamp,
         string[] selection, AssetStore assets, Dictionary<string, string> readyAssets, InstallerEvents events, bool allowChecks,
-        bool canSkip, IInstallerInteraction? interaction, CancellationToken token)
+        bool canSkip, IInstallerInteraction? interaction, CancellationToken token, string? playableDirectory = null, string? backgroundVersion = null)
     {
         events.Log("Install", $"Preparing {label}.");
         events.Report($"Preparing {label}");
@@ -517,6 +624,8 @@ public sealed partial class InstallerService
             }
         }
         string cache = Path.Combine(store.Cache, "Work");
+        string? previousRuntime = InstallStore.ReadRuntime(store.Root)?.PreviousDirectory;
+        string? previousDownloads = previousRuntime is null ? null : Path.Combine(previousRuntime, "Cache", "Downloads");
         for (int index = 0; index < content.Steps.Count; index++)
         {
             InstallerStep step = content.Steps[index];
@@ -525,9 +634,16 @@ public sealed partial class InstallerService
             Directory.CreateDirectory(cache);
             events.Report(step.Name);
             events.Log(step.Name, "Starting preparation.");
-            string checkpoint = string.Join('|', definition.Version, bundle?.Fingerprint, stamp, label, index, string.Join(',', selection));
-            var context = new InstallerStepContext(package, destination, cache, source, readyAssets, events, step.Name, checkpoint);
+            using InstallerPhaseRun? phases = events.BeginPhases(step);
+            string checkpoint = string.Join('|', definition.Version, bundle?.Fingerprint ?? retainedPackage?.Fingerprint, stamp, label, index, string.Join(',', selection));
+            if (backgroundVersion is not null)
+                checkpoint += "|background|" + backgroundVersion;
+            var context = new InstallerStepContext(package, destination, cache, source, readyAssets, events, step.Name, checkpoint,
+                previousDownloads, playableDirectory, phases);
             await RunStepAsync(step, context, readyAssets, assets, allowChecks, canSkip, interaction, token).ConfigureAwait(false);
+            phases?.Finish();
+            if (phases is not null)
+                events.Report("Preparation complete");
             events.Log(step.Name, "Preparation complete.");
         }
     }
@@ -535,78 +651,130 @@ public sealed partial class InstallerService
     private async Task RunStepAsync(InstallerStep step, InstallerStepContext context, IReadOnlyDictionary<string, string> sharedAssets,
         AssetStore assetStore, bool allowChecks, bool canSkip, IInstallerInteraction? interaction, CancellationToken token)
     {
-        if (allowChecks && step.Preferred is { } preferred && (bundle?.Offline != true || preferred.WorksOffline))
+        InstallerFallbackReason reason = InstallerFallbackReason.None;
+        if (step.Preferred is { } preferred)
         {
-            bool supported = false;
-            context.ReportProgress($"Checking compatibility for {preferred.Name}");
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                timeout.CancelAfter(preferred.ProbeTimeout);
-                CancellationToken probeToken = timeout.Token;
-                try
-                {
-                    supported = await Task.Run(() => preferred.ProbeAsync(probeToken), probeToken).WaitAsync(probeToken).ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    context.Log(supported ? $"Compatibility confirmed for {preferred.Name}." : $"{preferred.Name} is unavailable. Using the standard step.");
-                }
-                catch (Exception error) when (!token.IsCancellationRequested)
-                {
-                    string reason = timeout.IsCancellationRequested ? "compatibility check timed out" : error.Message;
-                    context.Log($"{preferred.Name}: {reason}. Using the standard step.", InstallerLogLevel.Warning);
-                    supported = false;
-                }
-            }
-            bool approved = false;
-            if (supported && (FreeBytes() is not long free || free >= preferred.MinimumFreeBytes))
-            {
-                approved = preferred.Assets.Count == 0 || (definition.Managed is not null && interaction is IInstallerSetupInteraction setup &&
-                    await setup.ApproveCapabilityAsync(new InstallerCapabilityQuestion(preferred.Name,
-                        preferred.Assets.Select(asset => DescribeAsset(asset, separate: true)).ToArray()), token).ConfigureAwait(false));
-                if (definition.Managed is null)
-                    approved = true;
-            }
-            if (supported && approved)
-            {
-                try
-                {
-                    var preferredContext = await WithRouteAssetsAsync(context, sharedAssets, preferred.Assets, assetStore, canSkip, token,
-                        separate: definition.Managed is not null).ConfigureAwait(false);
-                    await RunCheckpointedStepAsync(step, preferredContext, "preferred", preferred.RunAsync, token).ConfigureAwait(false);
-                    return;
-                }
-                catch (Exception error) when (!token.IsCancellationRequested && error is not OperationCanceledException &&
-                    (definition.Managed is not null || error is not AssetSkippedException))
-                {
-                    context.Log($"{preferred.Name} failed: {error.Message}. Using the standard step.", InstallerLogLevel.Warning);
-                    context.ReportProgress("Retrying with the standard step");
-                }
-            }
+            reason = await TryPreferredAsync(step, preferred, context, sharedAssets, assetStore, allowChecks, canSkip, interaction, token).ConfigureAwait(false);
+            if (reason == InstallerFallbackReason.None)
+                return;
+            context.Log($"{preferred.Name}: {reason}. Checking the standard route.");
         }
-        else if (step.Preferred is not null)
-            context.Log("Compatibility check declined. Using the standard step.");
 
         token.ThrowIfCancellationRequested();
-        var standardContext = await WithRouteAssetsAsync(context, sharedAssets, step.Assets, assetStore, canSkip, token).ConfigureAwait(false);
+        if (step.StandardConsent is { } consent)
+        {
+            if (FreeBytes() is long free && free < consent.MinimumFreeBytes)
+                throw new IOException($"{step.Name} needs {consent.MinimumFreeBytes:N0} free bytes. The destination has {free:N0}.");
+            if (!await ApproveRouteAsync(consent, reason, step.Assets, assetStore, false, canSkip, interaction, token).ConfigureAwait(false))
+            {
+                if (canSkip)
+                    throw new AssetSkippedException($"{step.Name} was skipped because the standard route was not approved.");
+                throw new OperationCanceledException($"Setup stopped because {step.Name} needs approval for the standard route.", token);
+            }
+        }
+        var standardContext = await WithRouteAssetsAsync(context, sharedAssets, step.Assets, assetStore, canSkip, token,
+            separate: step.StandardConsent is not null).ConfigureAwait(false);
+        standardContext.FinishPreparationPhase();
         await RunCheckpointedStepAsync(step, standardContext, "standard", step.RunAsync, token).ConfigureAwait(false);
     }
 
+    private async Task<InstallerFallbackReason> TryPreferredAsync(InstallerStep step, InstallerPreferredStep preferred,
+        InstallerStepContext context, IReadOnlyDictionary<string, string> sharedAssets, AssetStore assetStore,
+        bool allowChecks, bool canSkip, IInstallerInteraction? interaction, CancellationToken token)
+    {
+        if (!allowChecks)
+            return InstallerFallbackReason.CheckDisabled;
+        bool allowsOfflineDownload = assetStore.UseApprovedOfflineRoute && preferred.AllowsOfflineDownloads;
+        if (UsesOfflinePackage && !preferred.WorksOffline && !allowsOfflineDownload)
+            return InstallerFallbackReason.UnavailableOffline;
+        if (!await ProbePreferredAsync(preferred, context, token).ConfigureAwait(false))
+            return InstallerFallbackReason.Unsupported;
+
+        long minimum = Math.Max(preferred.MinimumFreeBytes, preferred.Consent?.MinimumFreeBytes ?? 0);
+        if (FreeBytes() is long free && free < minimum)
+            return InstallerFallbackReason.InsufficientSpace;
+        bool separate = preferred.Consent is not null || definition.Managed is not null;
+        bool approved = preferred.Consent is { } consent
+            ? await ApproveRouteAsync(consent with { MinimumFreeBytes = minimum }, InstallerFallbackReason.None, preferred.Assets,
+                assetStore, true, canSkip, interaction, token, allowsOfflineDownload).ConfigureAwait(false)
+            : preferred.Assets.Count == 0 || !separate || interaction is IInstallerSetupInteraction setup &&
+                await setup.ApproveCapabilityAsync(new InstallerCapabilityQuestion(preferred.Name,
+                    preferred.Assets.Select(asset => DescribeAsset(asset, separate: true)).ToArray()), token).ConfigureAwait(false);
+        if (!approved)
+            return InstallerFallbackReason.Declined;
+
+        try
+        {
+            var preferredContext = await WithRouteAssetsAsync(context, sharedAssets, preferred.Assets, assetStore, canSkip, token,
+                separate: separate, allowsOfflineDownload: allowsOfflineDownload).ConfigureAwait(false);
+            preferredContext.FinishPreparationPhase();
+            await RunPreferredStepAsync(step, preferredContext, preferred, token).ConfigureAwait(false);
+            return InstallerFallbackReason.None;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && error is not (OperationCanceledException or RouteRestoreException) &&
+            (definition.Managed is not null || preferred.Consent is not null || error is not AssetSkippedException))
+        {
+            context.Log($"{preferred.Name} failed: {error.Message}", InstallerLogLevel.Warning);
+            context.ResetPhases();
+            context.ReportProgress("Checking the standard route");
+            return InstallerFallbackReason.PreferredFailed;
+        }
+    }
+
+    private static async Task<bool> ProbePreferredAsync(InstallerPreferredStep preferred, InstallerStepContext context, CancellationToken token)
+    {
+        context.ReportProgress($"Checking compatibility for {preferred.Name}");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(preferred.ProbeTimeout);
+        CancellationToken probeToken = timeout.Token;
+        try
+        {
+            bool supported = await Task.Run(() => preferred.ProbeAsync(probeToken), probeToken).WaitAsync(probeToken).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return supported;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            string reason = timeout.IsCancellationRequested ? "compatibility check timed out" : error.Message;
+            context.Log($"{preferred.Name}: {reason}", InstallerLogLevel.Warning);
+            return false;
+        }
+    }
+
+    private Task<bool> ApproveRouteAsync(InstallerRouteConsent consent, InstallerFallbackReason reason, IReadOnlyList<InstallerAsset> assets,
+        AssetStore store, bool preferred, bool canSkip, IInstallerInteraction? interaction, CancellationToken token, bool allowsOfflineDownload = false)
+    {
+        if (interaction is not IInstallerRouteInteraction host)
+            return Task.FromResult(false);
+        InstallReviewAsset[] review = assets.Select(asset => DescribeAsset(asset, separate: true)).ToArray();
+        long bytes = assets.Where((asset, index) => store.CanDownload(asset, allowsOfflineDownload) && !review[index].IsEmbedded)
+            .Sum(asset => asset.Bytes);
+        return host.ApproveRouteAsync(new InstallerRouteQuestion(consent, reason, Array.AsReadOnly(review), bytes, preferred, canSkip)
+        { AllowsDownloadFromOfflineSetup = allowsOfflineDownload && bytes > 0 }, token);
+    }
+
     private static async Task<InstallerStepContext> WithRouteAssetsAsync(InstallerStepContext context, IReadOnlyDictionary<string, string> sharedAssets,
-        IReadOnlyList<InstallerAsset> route, AssetStore store, bool canSkip, CancellationToken token, bool separate = false)
+        IReadOnlyList<InstallerAsset> route, AssetStore store, bool canSkip, CancellationToken token, bool separate = false,
+        bool allowsOfflineDownload = false)
     {
         if (route.Count == 0)
             return context;
         var available = new Dictionary<string, string>(sharedAssets, StringComparer.OrdinalIgnoreCase);
         foreach (InstallerAsset asset in route)
-            available.Add(asset.Id, await (separate ? store.ResolvePreferredAsync(asset, token, canSkip) : store.ResolveAsync(asset, token, canSkip))
+            available.Add(asset.Id, await (separate ? store.ResolveApprovedRouteAsync(asset, token, canSkip, allowsOfflineDownload) :
+                store.ResolveAsync(asset, token, canSkip))
                 .ConfigureAwait(false));
         return context.WithAssets(available);
     }
 
-    private async Task<RemoveResult> RemoveGenerationAsync(InstallReceipt receipt, InstallerEvents events, CancellationToken token)
+    private Task<RemoveResult> RemoveGenerationAsync(InstallReceipt receipt, InstallerEvents events, CancellationToken token) =>
+        RemoveOwnedContentAsync(store.Content(receipt.Id), receipt.Files, receipt.Directories, events, token);
+
+    private static async Task<RemoveResult> RemoveOwnedContentAsync(string content, IReadOnlyList<OwnedFile> files,
+        IReadOnlyList<string> directories, InstallerEvents events, CancellationToken token)
     {
-        string content = store.Content(receipt.Id);
         int removed = 0;
-        foreach (OwnedFile file in receipt.Files)
+        foreach (OwnedFile file in files)
         {
             token.ThrowIfCancellationRequested();
             string path = InstallFiles.Under(content, file.Path);
@@ -618,7 +786,7 @@ public sealed partial class InstallerService
                 removed++;
             }
         }
-        foreach (string name in receipt.Directories.OrderByDescending(path => path.Length).Append(""))
+        foreach (string name in directories.OrderByDescending(path => path.Length).Append(""))
         {
             string directory = InstallFiles.Under(content, name);
             try { InstallFiles.CheckNoLinks(directory); }
@@ -662,6 +830,18 @@ public sealed partial class InstallerService
         InstallFiles.RequireSeparate(game.Directory, store.Runtime);
         InstallFiles.RequireSeparate(game.Directory, productDirectory);
         return game;
+    }
+
+    private async Task<ResolvedGame?> FindSourceForInstallationAsync(string? selected, string? saved, CancellationToken token)
+    {
+        if (!string.IsNullOrWhiteSpace(selected))
+            return await FindSourceAsync(selected, token).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(saved))
+        {
+            try { return await FindSourceAsync(saved, token).ConfigureAwait(false); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        }
+        return await FindSourceAsync(null, token).ConfigureAwait(false);
     }
 
     private bool CanReuse(InstallReceipt? receipt, string? stamp, string[] selection, CancellationToken token)
@@ -757,11 +937,15 @@ public sealed partial class InstallerService
         return string.Create(CultureInfo.InvariantCulture, $"{source.Directory.ToUpperInvariant()}|{source.BuildId}|{executable.Length}|{executable.LastWriteTimeUtc.Ticks}");
     }
 
-    private InstallResult Result(InstallReceipt receipt) => new(store.Content(receipt.Id), receipt.Version, receipt.Components);
+    private InstallResult Result(InstallReceipt receipt) => new(store.Content(receipt.Id), receipt.Version, InstalledComponents(receipt, store.ReadState()));
 
-    private static string Expand(string value, InstallerLaunchContext context) => value.Replace("{install}", context.InstallDirectory)
-        .Replace("{data}", context.DataDirectory).Replace("{source}", context.SourceGameDirectory ?? "")
-        .Replace("{settings}", context.SettingsFile ?? "");
+    private string Expand(string value, InstallerLaunchContext context)
+    {
+        foreach (InstallerComponent component in definition.Components.Where(item => item.BackgroundPreparation is not null))
+            value = value.Replace($"{{prepared:{component.Id}}}", context.PreparedContent.GetValueOrDefault(component.Id, ""));
+        return value.Replace("{install}", context.InstallDirectory).Replace("{data}", context.DataDirectory)
+            .Replace("{source}", context.SourceGameDirectory ?? "").Replace("{settings}", context.SettingsFile ?? "");
+    }
 
     private void DescribeContent(string name, InstallContent content, InstallRequest request, List<InstallReviewAction> actions,
         List<InstallReviewAsset> assets)
@@ -787,15 +971,22 @@ public sealed partial class InstallerService
                 action += request.AllowCapabilityChecks
                     ? $" If needed, {preferred.ProbeDescription} Try {preferred.Name} when compatible, with the standard step as fallback."
                     : " Use the standard step with capability detection off.";
+            if (step.StandardConsent is { } standard)
+                action += $" Setup asks before starting the standard route. {standard.Explanation}";
             if (step.Assets.Count > 0)
                 action += $" Standard step inputs: {string.Join(", ", step.Assets.Select(asset => asset.FileName))}.";
             foreach (InstallerAsset asset in step.Assets)
-                assets.Add(DescribeAsset(asset));
-            if (request.AllowCapabilityChecks && step.Preferred is { } route && route.Assets.Count > 0)
+                assets.Add(DescribeAsset(asset, separate: step.StandardConsent is not null));
+            if (request.AllowCapabilityChecks && step.Preferred is { } route && (!UsesOfflinePackage || route.WorksOffline ||
+                route.AllowsOfflineDownloads && request.DownloadPolicy == InstallDownloadPolicy.OfflineUntilApprovedRoute))
             {
-                action += $" {route.Name} inputs: {string.Join(", ", route.Assets.Select(asset => asset.FileName))}.";
+                if (route.Consent is { } consent)
+                    action += $" Setup asks before starting {route.Name}. {consent.Explanation}";
+                if (route.Assets.Count > 0)
+                    action += $" {route.Name} inputs: {string.Join(", ", route.Assets.Select(asset => asset.FileName))}.";
                 foreach (InstallerAsset asset in route.Assets)
-                    assets.Add(DescribeAsset(asset, separate: definition.Managed is not null));
+                    assets.Add(DescribeAsset(asset, separate: route.Consent is not null || definition.Managed is not null) with
+                    { AllowsOfflineDownload = route.AllowsOfflineDownloads });
             }
             actions.Add(new(step.Name, action));
         }
@@ -804,18 +995,14 @@ public sealed partial class InstallerService
     private InstallReviewAsset DescribeAsset(InstallerAsset asset, bool separate = false)
     {
         string cached = AssetStore.CachedPath(Path.Combine(store.Cache, "Downloads"), asset);
-        string[] candidates = AssetStore.LocalCandidates(loosePackage, asset).Concat(AssetStore.LocalCandidates(package, asset))
+        string[] candidates = AssetStore.NearbyCandidates(package, loosePackage, asset)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return new InstallReviewAsset(asset.Id, asset.FileName, asset.Bytes, asset.Sha256, asset.Url,
             Array.AsReadOnly(AssetStore.Hosts(asset)), Array.AsReadOnly(candidates), AssetStore.HasVerifiedCandidate(asset, candidates.Prepend(cached)))
-        { IsEmbedded = bundle?.HasAsset(asset) == true, RequiresSeparateApproval = separate };
+        { IsEmbedded = bundle?.HasAsset(asset) == true, RequiresSeparateApproval = separate, Purpose = asset.Purpose };
     }
 
-    private long? FreeBytes()
-    {
-        try { return new DriveInfo(Path.GetPathRoot(store.Runtime)!).AvailableFreeSpace; }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
-    }
+    private long? FreeBytes() => FreeBytesAt(store.Runtime);
 
     private static bool SamePath(string left, string right) => Path.TrimEndingDirectorySeparator(left)
         .Equals(Path.TrimEndingDirectorySeparator(right), StringComparison.OrdinalIgnoreCase);
@@ -828,7 +1015,14 @@ public sealed partial class InstallerService
             throw new ArgumentException("The installer download policy is invalid.", nameof(request));
         if (request.Mode == SetupMode.Easy || !HasPrivateNetwork)
             request = request with { Network = InstallerNetworkChoice.Unchanged };
-        return bundle?.Offline == true ? request with { DownloadPolicy = InstallDownloadPolicy.LocalOnly } : request;
+        if (request.LocalAsset is { } imported)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(imported.AssetId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(imported.File);
+            request = request with { DownloadPolicy = InstallDownloadPolicy.LocalOnly, LocalAsset = imported with { File = Path.GetFullPath(imported.File) } };
+        }
+        return UsesOfflinePackage && request.DownloadPolicy != InstallDownloadPolicy.OfflineUntilApprovedRoute ?
+            request with { DownloadPolicy = InstallDownloadPolicy.LocalOnly } : request;
     }
 
     private static void ValidateDefinition(InstallerDefinition definition)
@@ -844,6 +1038,8 @@ public sealed partial class InstallerService
         if (definition.Source is { } source)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(source.Executable);
+            if (source.SteamInstallDirectoryName is { } name)
+                InstallFiles.CheckSegment(name);
             if (source.FileHashes.Values.Any(hash => !InstallFiles.IsHash(hash)))
                 throw new ArgumentException("Source game hashes must use SHA-256.");
         }
@@ -865,9 +1061,17 @@ public sealed partial class InstallerService
             if (content.MinimumFreeBytes < 0)
                 throw new ArgumentException("The minimum free space must be zero or positive.");
             foreach (InstallerStep step in content.Steps)
+            {
+                ValidateRouteConsent(step.StandardConsent);
+                ValidatePhases(step);
                 if (step.Preferred is { } preferred && (string.IsNullOrWhiteSpace(preferred.ProbeDescription) ||
                     preferred.ProbeTimeout <= TimeSpan.Zero || preferred.ProbeTimeout.TotalMilliseconds >= uint.MaxValue || preferred.MinimumFreeBytes < 0))
                     throw new ArgumentException("A preferred step needs a description and a positive, finite probe timeout.");
+                ValidateRouteConsent(step.Preferred?.Consent);
+                if (step.Preferred is { AllowsOfflineDownloads: true } optional &&
+                    (optional.Consent is null || !optional.Assets.Any(asset => asset.Url is not null)))
+                    throw new ArgumentException("Optional offline-route downloads require separate consent and pinned online files.");
+            }
             var available = definition.Required.Assets.Select(asset => asset.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (InstallerAsset asset in content.Assets)
             {
@@ -885,6 +1089,7 @@ public sealed partial class InstallerService
                     throw new ArgumentException("A payload has an invalid source, destination, or kind.");
             }
         }
+        ValidateImportOptions(definition);
     }
 
     private static void ValidateAsset(InstallerAsset asset, HashSet<string> assetIds)
@@ -892,5 +1097,23 @@ public sealed partial class InstallerService
         if (!assetIds.Add(asset.Id) || string.IsNullOrWhiteSpace(asset.Id))
             throw new ArgumentException("Asset IDs must be unique and nonempty.");
         AssetStore.Validate(asset);
+    }
+
+    private static void ValidateRouteConsent(InstallerRouteConsent? consent)
+    {
+        if (consent is not null && (string.IsNullOrWhiteSpace(consent.Title) || string.IsNullOrWhiteSpace(consent.AcceptLabel) ||
+            string.IsNullOrWhiteSpace(consent.Explanation) || consent.MinimumFreeBytes < 0))
+            throw new ArgumentException("Route consent needs a title, action label, explanation, and a nonnegative space requirement.");
+    }
+
+    private static void ValidatePhases(InstallerStep step)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (InstallerWorkPhase phase in step.Phases)
+            if (string.IsNullOrWhiteSpace(phase.Id) || phase.Id.IndexOfAny(['\r', '\n', '\t']) >= 0 ||
+                !ids.Add(phase.Id) || string.IsNullOrWhiteSpace(phase.Name))
+                throw new ArgumentException("Preparation phase IDs and names must be defined and IDs must be unique.");
+        if (step.PreparationPhaseId is { } id && !ids.Contains(id))
+            throw new ArgumentException("The preparation phase must be declared on the step.");
     }
 }

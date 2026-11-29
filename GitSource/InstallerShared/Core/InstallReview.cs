@@ -6,13 +6,16 @@ public sealed record InstallReviewAsset(string Id, string FileName, long Bytes, 
     IReadOnlyList<string> LocalFiles, bool HasCachedCandidate)
 {
     public bool IsEmbedded { get; init; }
+    public string? Purpose { get; init; }
     public bool RequiresSeparateApproval { get; init; }
+    public bool AllowsOfflineDownload { get; init; }
 }
 
 public sealed class InstallReview
 {
     internal InstallReview(InstallerDefinition definition, string packageDirectory, InstallRequest request, string productDirectory,
-        ResolvedGame? source, string? sourceStamp, InstallReviewAction[] actions, InstallReviewAsset[] assets, long? freeBytes)
+        ResolvedGame? source, string? sourceStamp, InstallReviewAction[] actions, InstallReviewAsset[] assets, InstallerStoragePlan storage,
+        InstallReceipt? active, string[] retainedComponents, string? resumeIdentity)
     {
         Definition = definition;
         PackageDirectory = packageDirectory;
@@ -22,19 +25,34 @@ public sealed class InstallReview
         SourceStamp = sourceStamp;
         Actions = Array.AsReadOnly(actions);
         Assets = Array.AsReadOnly(assets);
-        FreeBytes = freeBytes;
+        Storage = storage;
+        ActiveGeneration = active?.Id;
+        InstalledVersion = active?.Version;
+        RetainedComponents = Array.AsReadOnly(retainedComponents);
+        ResumeIdentity = resumeIdentity;
     }
 
     internal InstallerDefinition Definition { get; }
     internal string PackageDirectory { get; }
     internal string? SourceStamp { get; }
     internal InstallRequest Request { get; }
+    internal string? ActiveGeneration { get; }
+    internal string? ResumeIdentity { get; }
 
     public string ProductDirectory { get; }
     public ResolvedGame? Source { get; }
     public IReadOnlyList<InstallReviewAction> Actions { get; }
     public IReadOnlyList<InstallReviewAsset> Assets { get; }
-    public long? FreeBytes { get; }
+    public long? FreeBytes => Storage.FreeBytes;
+    public InstallerStoragePlan Storage { get; }
+    public string? InstalledVersion { get; }
+    public string PackageVersion => Definition.Version;
+    public InstallIntent Intent => Request.Intent;
+    public bool IsResume => ResumeIdentity is not null;
+    public InstallerLocalAsset? LocalAsset => Request.LocalAsset;
+    public bool PreservesOutboundBlocks { get; internal init; }
+    public bool NoticePreviouslyAccepted { get; internal init; }
+    public IReadOnlyList<string> RetainedComponents { get; }
     public InstallDownloadPolicy DownloadPolicy => Request.DownloadPolicy;
     public string? NetworkDisclosure => Definition.NetworkDisclosure;
     public InstallerNotice? Notice => Definition.Notice;

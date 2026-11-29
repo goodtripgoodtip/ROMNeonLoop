@@ -7,17 +7,27 @@ using Microsoft.Win32;
 
 namespace GameInstaller;
 
-public sealed class WindowsInstallerPlatform(InstallerDefinition definition, string? launcherExecutable = null,
-    InstallerPackage? package = null) : IInstallerPlatform
+public sealed partial class WindowsInstallerPlatform : IInstallerUpgradePlatform
 {
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
     private const string OwnerFile = ".gameinstaller-launcher.json";
     private const string LauncherName = "ProductLauncher.exe";
+    private const string UninstallShortcutName = "Uninstall.lnk";
     private const string Worker = "--gameinstaller-elevated";
     private const string Handoff = "--gameinstaller-uninstall-worker";
     public const string OpenArgument = "--gameinstaller-open";
     public const string UninstallArgument = "--gameinstaller-uninstall";
+    private readonly InstallerDefinition definition;
+    private readonly string? launcherExecutable;
+    private readonly InstallerPackage? package;
     private sealed record LauncherOwner(string ProductId, string Publisher, string Sha256);
+
+    public WindowsInstallerPlatform(InstallerDefinition definition, string? launcherExecutable = null, InstallerPackage? package = null)
+    {
+        this.definition = definition;
+        this.launcherExecutable = launcherExecutable;
+        this.package = package;
+    }
 
     public string? FindInstallation(InstallerDefinition product)
     {
@@ -39,12 +49,18 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
         if (!Same(registration.Directory, registration.StateDirectory!))
         {
             if (ReadOwner(registration.Directory) is not { } owner || !OwnedBy(definition, owner) || !File.Exists(launcher) ||
-                !MatchesRequestedLauncher(owner, launcher))
+                !MatchesRequestedLauncher(owner, launcher) || UninstallShortcutNeedsUpdate(registration.Directory))
                 await RunElevatedAsync(["deploy"], cancellationToken).ConfigureAwait(false);
         }
         else
             await DeployLauncherAsync(registration.Directory, launcherExecutable, package, cancellationToken).ConfigureAwait(false);
 
+        WriteRegistration(registration);
+    }
+
+    private void WriteRegistration(InstallerRegistration registration)
+    {
+        string launcher = Launcher(registration.Directory);
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(Key(definition));
         key.SetValue("GameInstallerOwner", Identity(definition));
         key.SetValue("InstallLocation", registration.Directory);
@@ -115,6 +131,13 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
                 }
                 else
                     await platform.DeleteLauncherAsync(destination, cancellationToken).ConfigureAwait(false);
+                return 0;
+            }
+            if (args.Length == 3 && args[1] is "deploy-upgrade" or "rollback-upgrade" && definition.Managed?.AllowProgramFiles == true &&
+                Guid.TryParseExact(args[2], "N", out Guid upgradeId))
+            {
+                string destination = InstallerService.GetManagedProductDirectory(definition, programFiles: true);
+                await platform.RunProtectedUpgradeAsync(destination, upgradeId, args[1] == "rollback-upgrade", cancellationToken).ConfigureAwait(false);
                 return 0;
             }
             if (args.Length >= 5 && args[1] == "firewall" &&
@@ -300,9 +323,14 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
             throw new InvalidOperationException("Publish a self-contained launcher before registering it with Windows.");
         if (Same(executable, target) || (bundled?.HasLauncher != true && owner is not null && File.Exists(target) &&
             owner.Sha256 == await InstallFiles.HashAsync(executable, token).ConfigureAwait(false) && owner.Sha256 == await InstallFiles.HashAsync(target, token).ConfigureAwait(false)))
+        {
+            SetUninstallShortcut(directory, definition.Managed!.InstallUninstallShortcut);
             return;
+        }
         Directory.CreateDirectory(directory);
         string temporary = target + $".{Guid.NewGuid():N}.tmp";
+        string marker = Path.Combine(directory, OwnerFile);
+        string stagedOwner = temporary + ".owner";
         try
         {
             if (bundled?.HasLauncher == true)
@@ -310,12 +338,19 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
             else
                 await InstallFiles.CopyFileAsync(executable, temporary, token).ConfigureAwait(false);
             string hash = await InstallFiles.HashAsync(temporary, token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(stagedOwner,
+                JsonSerializer.Serialize(new LauncherOwner(definition.Id, definition.Managed!.Publisher, hash)), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (!File.Exists(target) || hash != await InstallFiles.HashAsync(target, token).ConfigureAwait(false))
                 File.Move(temporary, target, overwrite: true);
-            await File.WriteAllTextAsync(Path.Combine(directory, OwnerFile),
-                JsonSerializer.Serialize(new LauncherOwner(definition.Id, definition.Managed!.Publisher, hash)), token).ConfigureAwait(false);
+            File.Move(stagedOwner, marker, overwrite: true);
+            SetUninstallShortcut(directory, definition.Managed!.InstallUninstallShortcut);
         }
-        finally { InstallFiles.TryDeleteFile(temporary); }
+        finally
+        {
+            InstallFiles.TryDeleteFile(temporary);
+            InstallFiles.TryDeleteFile(stagedOwner);
+        }
     }
 
     private async Task DeleteLauncherAsync(string directory, CancellationToken token)
@@ -324,8 +359,10 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
         InstallFiles.CheckNoLinks(target);
         if (ReadOwner(directory) is not { } owner || !OwnedBy(definition, owner))
             return;
+        SetUninstallShortcut(directory, enabled: false);
         if (File.Exists(target) && owner.Sha256 == await InstallFiles.HashAsync(target, token).ConfigureAwait(false))
             File.Delete(target);
+        await RemoveOwnedLauncherBackupsAsync(directory, token).ConfigureAwait(false);
         File.Delete(Path.Combine(directory, OwnerFile));
         if (!Directory.EnumerateFileSystemEntries(directory).Any())
             Directory.Delete(directory);
@@ -336,19 +373,16 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
 
     private static void SetShortcut(InstallerRegistration registration, Environment.SpecialFolder location, bool enabled)
     {
-        string folder = Environment.GetFolderPath(location);
-        if (folder.Length == 0)
-            throw new IOException("Windows did not provide the requested shortcut folder.");
-        string display = string.Concat(registration.Name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).TrimEnd(' ', '.');
-        string path = InstallFiles.Under(folder, display + ".lnk");
+        string path = ShortcutPath(registration, location);
+        string display = Path.GetFileNameWithoutExtension(path);
         InstallFiles.CheckNoLinks(path);
         if (!enabled && !File.Exists(path))
             return;
         dynamic shell = CreateCom("WScript.Shell");
         dynamic shortcut = shell.CreateShortcut(path);
         string launcher = Launcher(registration.Directory);
-        string arguments = $"{OpenArgument} \"{registration.Directory}\" \"{registration.ProductId}\"";
-        if (File.Exists(path) && (!Same((string)shortcut.TargetPath, launcher) || (string)shortcut.Arguments != arguments))
+        string arguments = ShortcutArguments(registration);
+        if (File.Exists(path) && !OwnsShortcut(shortcut, registration))
         {
             if (enabled)
                 throw new IOException($"Another shortcut already uses {display}.");
@@ -363,6 +397,64 @@ public sealed class WindowsInstallerPlatform(InstallerDefinition definition, str
         shortcut.Arguments = arguments;
         shortcut.WorkingDirectory = registration.Directory;
         shortcut.Description = registration.Name;
+        shortcut.IconLocation = $"{launcher},0";
+        shortcut.Save();
+    }
+
+    private static string ShortcutPath(InstallerRegistration registration, Environment.SpecialFolder location)
+    {
+        string folder = Environment.GetFolderPath(location);
+        if (folder.Length == 0)
+            throw new IOException("Windows did not provide the requested shortcut folder.");
+        string display = string.Concat(registration.Name.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).TrimEnd(' ', '.');
+        return InstallFiles.Under(folder, display + ".lnk");
+    }
+
+    private static string ShortcutArguments(InstallerRegistration registration) => $"{OpenArgument} \"{registration.Directory}\" \"{registration.ProductId}\"";
+
+    private static bool OwnsShortcut(dynamic shortcut, InstallerRegistration registration) =>
+        Same((string)shortcut.TargetPath, Launcher(registration.Directory)) && (string)shortcut.Arguments == ShortcutArguments(registration);
+
+    private string UninstallArguments(string directory) => $"{UninstallArgument} \"{directory}\" \"{definition.Id}\"";
+
+    private bool UninstallShortcutBelongsTo(string directory, string path)
+    {
+        InstallFiles.CheckNoLinks(path);
+        if (!File.Exists(path))
+            return false;
+        dynamic shell = CreateCom("WScript.Shell");
+        dynamic shortcut = shell.CreateShortcut(path);
+        return Same((string)shortcut.TargetPath, Launcher(directory)) && (string)shortcut.Arguments == UninstallArguments(directory);
+    }
+
+    private bool UninstallShortcutNeedsUpdate(string directory)
+    {
+        string path = Path.Combine(directory, UninstallShortcutName);
+        InstallFiles.CheckNoLinks(path);
+        if (definition.Managed!.InstallUninstallShortcut)
+            return !Path.Exists(path);
+        return UninstallShortcutBelongsTo(directory, path);
+    }
+
+    private void SetUninstallShortcut(string directory, bool enabled)
+    {
+        string path = Path.Combine(directory, UninstallShortcutName);
+        InstallFiles.CheckNoLinks(path);
+        if (Path.Exists(path) && !UninstallShortcutBelongsTo(directory, path))
+            return;
+        if (!enabled)
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            return;
+        }
+        dynamic shell = CreateCom("WScript.Shell");
+        dynamic shortcut = shell.CreateShortcut(path);
+        string launcher = Launcher(directory);
+        shortcut.TargetPath = launcher;
+        shortcut.Arguments = UninstallArguments(directory);
+        shortcut.WorkingDirectory = directory;
+        shortcut.Description = $"Uninstall {definition.Name}";
         shortcut.IconLocation = $"{launcher},0";
         shortcut.Save();
     }

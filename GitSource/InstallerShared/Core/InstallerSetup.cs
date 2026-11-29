@@ -2,7 +2,9 @@ namespace GameInstaller;
 
 public enum SetupMode { Easy, Custom }
 
-public enum InstallIntent { Install, Reinstall, AddComponents }
+public enum InstallIntent { Install, Reinstall, AddComponents, Upgrade }
+
+public enum InstallerVersionRelation { NoInstallation, SameVersion, UpgradeAvailable, InstallerOlder, Unordered }
 
 public enum InstallerNetworkChoice { Unchanged, Allow, BlockOutbound }
 
@@ -17,6 +19,10 @@ public sealed record ManagedInstaller(string Publisher)
     public string? Subtitle { get; init; }
     public bool AllowLimitedPlay { get; init; }
     public bool AllowProgramFiles { get; init; }
+    public bool InstallUninstallShortcut { get; init; } = true;
+    public bool ConsolidateStorage { get; init; } = true;
+    public bool OfferCleanupAfterSetup { get; init; } = true;
+    public IReadOnlyList<InstallerCleanupFolder> CleanupFolders { get; init; } = [];
     public InstallerShortcuts DefaultShortcuts { get; init; } = new();
     public IReadOnlyList<string> PrivateNetworkPrograms { get; init; } = [];
 }
@@ -32,6 +38,26 @@ public sealed record InstallerServiceOptions
 }
 
 public sealed record InstallerCapabilityQuestion(string Name, IReadOnlyList<InstallReviewAsset> Assets);
+
+public sealed record InstallerRouteConsent(string Title, string AcceptLabel, string Explanation)
+{
+    public string? TimeEstimate { get; init; }
+    public string? PlayerImpact { get; init; }
+    public long MinimumFreeBytes { get; init; }
+}
+
+public enum InstallerFallbackReason { None, CheckDisabled, UnavailableOffline, Unsupported, InsufficientSpace, Declined, PreferredFailed }
+
+public sealed record InstallerRouteQuestion(InstallerRouteConsent Consent, InstallerFallbackReason Reason,
+    IReadOnlyList<InstallReviewAsset> Assets, long DownloadBytes, bool IsPreferred, bool CanSkip)
+{
+    public bool AllowsDownloadFromOfflineSetup { get; init; }
+}
+
+public interface IInstallerRouteInteraction : IInstallerInteraction
+{
+    Task<bool> ApproveRouteAsync(InstallerRouteQuestion question, CancellationToken cancellationToken);
+}
 
 public interface IInstallerSetupInteraction : IInstallerInteraction
 {
@@ -61,6 +87,11 @@ public interface IInstallerPlatform
     IReadOnlyList<InstallerFirewallRule> FindPolicyChanges(IReadOnlyList<InstallerFirewallRule> rules, InstallerNetworkChoice choice);
     Task ApplyPolicyAsync(InstallerRegistration registration, IReadOnlyList<InstallerFirewallRule> rules,
         InstallerNetworkChoice choice, CancellationToken cancellationToken);
+}
+
+public interface IInstallerUpgradePlatform : IInstallerPlatform
+{
+    Task RegisterUpgradeAsync(InstallerRegistration registration, Func<CancellationToken, Task> publish, CancellationToken cancellationToken);
 }
 
 [Flags]

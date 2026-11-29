@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace GameInstaller;
 
-internal sealed record InstallState(string? Active = null, string? Base = null);
+internal sealed record InstallState(string? Active = null, string? Base = null,
+    SetupSession? Session = null, PreparedPackage? Package = null, string[]? BackgroundSelection = null);
 internal sealed record OwnedFile(string Path, long Bytes, string Sha256);
 internal sealed record InstalledLaunch(string Executable, LaunchTarget Target, string? WorkingDirectory, string[] Arguments,
     Dictionary<string, string> Environment);
@@ -10,18 +11,23 @@ internal sealed record InstallReceipt(string Id, string ProductId, string Versio
     string[] Components, OwnedFile[] Files, string[] Directories, InstalledLaunch? Launch);
 internal sealed record RunningGame(int ProcessId, DateTime StartedUtc);
 internal sealed record NoticeAcceptance(string NoticeVersion, string NoticeSha256, string ProductVersion, DateTimeOffset AcceptedUtc);
-internal sealed record RuntimeLocation(string Directory);
+internal sealed record RuntimeLocation(string Directory, string? PreviousDirectory = null, bool MovePending = false);
 internal sealed record RuntimeOwner(string ProductId, string ProductDirectory);
 internal sealed record SetupSession(InstallRequest Request, bool Complete, bool LimitedPlayAccepted = false);
-internal sealed record PreparedPackage(string Version, string Fingerprint, OwnedFile[] Files);
+internal sealed record PreparedPackage(string Version, string Fingerprint, OwnedFile[] Files)
+{
+    public bool Offline { get; init; }
+}
+internal sealed record PreparedComponent(string ProductId, string ComponentId, string Fingerprint, OwnedFile[] Files, string[] Directories);
 internal sealed record WindowsInstallState(InstallerRegistration? Registration, InstallerNetworkChoice Network,
     InstallerFirewallRule[] Rules);
 
 internal sealed class InstallStore(string root, string productId, string? runtimeDirectory = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private string Installs => Path.Combine(Runtime, "Installs");
-    private string Staging => Path.Combine(Runtime, "Staging");
+    internal string Installs => Path.Combine(Runtime, "Installs");
+    internal string Staging => Path.Combine(Runtime, "Staging");
+    internal string Prepared => Path.Combine(Runtime, "Prepared");
     private string StateFile => Path.Combine(root, "state.json");
     private string RunningFile => Path.Combine(root, "running.json");
 
@@ -31,15 +37,46 @@ internal sealed class InstallStore(string root, string productId, string? runtim
     internal string Data => Path.Combine(root, "Data");
     private string OwnerPath => Path.Combine(root, ".gameinstaller-owner.json");
     internal string SettingsFile => Path.Combine(root, "Settings.json");
-    internal SetupSession? ReadSession() => Read<SetupSession>(Path.Combine(root, "setup-session.json"));
-    internal void WriteSession(SetupSession session) => Write(Path.Combine(root, "setup-session.json"), session);
-    internal PreparedPackage? ReadPreparedPackage() => Read<PreparedPackage>(Path.Combine(root, "prepared-package.json"));
-    internal void WritePreparedPackage(PreparedPackage package) => Write(Path.Combine(root, "prepared-package.json"), package);
-    internal WindowsInstallState? ReadWindows() => Read<WindowsInstallState>(Path.Combine(root, "windows.json"));
+    internal static string CentralRuntime(string productRoot) => Path.Combine(productRoot, "Data", "Setup");
+    internal SetupSession? ReadSession() => ReadState().Session ?? Read<SetupSession>(Path.Combine(root, "setup-session.json"));
+    internal void WriteSession(SetupSession session) => WriteState(ReadState() with { Session = session });
+    internal PreparedPackage? ReadPreparedPackage() => ReadState().Package ?? Read<PreparedPackage>(Path.Combine(root, "prepared-package.json"));
+    internal void WritePreparedPackage(PreparedPackage package) => WriteState(ReadState() with { Package = package });
+    internal PreparedComponent? ReadPreparedComponent(string directory) => Read<PreparedComponent>(Path.Combine(directory, "receipt.json"));
+    internal void WritePreparedComponent(string directory, PreparedComponent component) => Write(Path.Combine(directory, "receipt.json"), component);
+    internal WindowsInstallState? ReadWindows()
+    {
+        WindowsInstallState? state = Read<WindowsInstallState>(Path.Combine(root, "windows.json"));
+        if (state?.Registration is { } registration && ReadRuntime(root) is { PreviousDirectory: not null } location &&
+            Runtime.Equals(location.Directory, StringComparison.OrdinalIgnoreCase) &&
+            location.PreviousDirectory.Equals(registration.RuntimeDirectory, StringComparison.OrdinalIgnoreCase))
+            return state with { Registration = registration with { RuntimeDirectory = Runtime } };
+        return state;
+    }
     internal void WriteWindows(WindowsInstallState state) => Write(Path.Combine(root, "windows.json"), state);
+    internal void DeleteWindows() => DeleteLocal("windows.json");
     internal Dictionary<string, bool>? ReadSettings() => Read<Dictionary<string, bool>>(SettingsFile);
     internal void WriteSettings(Dictionary<string, bool> settings) => Write(SettingsFile, settings);
-    internal static RuntimeLocation? ReadRuntime(string productRoot) => Read<RuntimeLocation>(Path.Combine(productRoot, "runtime.json"));
+    internal static RuntimeLocation? ReadRuntime(string productRoot)
+    {
+        RuntimeLocation? location = Read<RuntimeLocation>(Path.Combine(productRoot, "runtime.json"));
+        if (location is not { MovePending: true })
+            return location;
+        if (location.PreviousDirectory is not { } previous || !Path.IsPathFullyQualified(previous) ||
+            !location.Directory.Equals(CentralRuntime(productRoot), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Setup couldn’t verify the interrupted storage move.");
+        InstallFiles.RequireSeparate(previous, productRoot);
+        RuntimeOwner owner = Read<RuntimeOwner>(Path.Combine(productRoot, ".gameinstaller-owner.json")) ??
+            throw new InvalidDataException("This storage move does not belong to a verified installation.");
+        if (!Path.Exists(location.Directory) && Read<RuntimeOwner>(Path.Combine(previous, "owner.json")) == owner)
+            return new RuntimeLocation(previous);
+        if (!Path.Exists(previous) && Read<RuntimeOwner>(Path.Combine(location.Directory, "owner.json")) == owner)
+            return location with { MovePending = false };
+        throw new InvalidDataException("Setup couldn’t locate the verified storage after an interrupted move.");
+    }
+    internal void WriteRuntime(RuntimeLocation location) => Write(Path.Combine(root, "runtime.json"), location);
+    internal void MarkRuntime(string directory) => Write(Path.Combine(directory, "owner.json"), new RuntimeOwner(productId, root));
+    internal bool OwnsRuntime(string directory) => Read<RuntimeOwner>(Path.Combine(directory, "owner.json")) == new RuntimeOwner(productId, root);
 
     internal void EnsureManagedOwner()
     {
@@ -58,10 +95,14 @@ internal sealed class InstallStore(string root, string productId, string? runtim
 
     internal bool IsManagedOwner() => Read<RuntimeOwner>(OwnerPath) == new RuntimeOwner(productId, root);
 
+    internal bool HasLegacyRuntime() => ReadState() is { Active: not null } or { Base: not null } ||
+        Directory.Exists(Installs) || Directory.Exists(Staging) || Directory.Exists(Cache);
+
     internal void EnsureRuntime()
     {
         if (runtimeDirectory is null)
             return;
+        VerifyRuntimeLocation();
         string marker = Path.Combine(runtimeDirectory, "owner.json");
         var owner = new RuntimeOwner(productId, root);
         RuntimeOwner? recorded = Read<RuntimeOwner>(marker);
@@ -71,17 +112,32 @@ internal sealed class InstallStore(string root, string productId, string? runtim
                 Write(Path.Combine(root, "runtime.json"), new RuntimeLocation(runtimeDirectory));
             return;
         }
-        if (recorded is not null || (Directory.Exists(runtimeDirectory) && Directory.EnumerateFileSystemEntries(runtimeDirectory).Any()))
-            throw new InvalidDataException("This runtime location belongs to another installation. Choose an empty location.");
         Directory.CreateDirectory(runtimeDirectory);
         Write(marker, owner);
         Write(Path.Combine(root, "runtime.json"), new RuntimeLocation(runtimeDirectory));
     }
 
+    internal void VerifyRuntimeLocation()
+    {
+        if (runtimeDirectory is null)
+            return;
+        RuntimeOwner? recorded = Read<RuntimeOwner>(Path.Combine(runtimeDirectory, "owner.json"));
+        if (recorded == new RuntimeOwner(productId, root))
+            return;
+        if (recorded is not null || (Directory.Exists(runtimeDirectory) && Directory.EnumerateFileSystemEntries(runtimeDirectory).Any()))
+            throw new InvalidDataException("This runtime location belongs to another installation. Choose an empty location.");
+    }
+
     internal void ValidateRuntimeOwner()
     {
-        if (Read<RuntimeOwner>(Path.Combine(Runtime, "owner.json")) != new RuntimeOwner(productId, root))
+        if (!OwnsRuntime(Runtime))
             throw new InvalidDataException("The saved runtime folder no longer belongs to this installation.");
+    }
+
+    internal void EnsureCurrentRuntime()
+    {
+        if (ReadRuntime(root) is { } location && !location.Directory.Equals(Runtime, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The runtime location changed. Reopen the installation.");
     }
 
     internal void RemoveSetupData(CancellationToken token)
@@ -140,10 +196,21 @@ internal sealed class InstallStore(string root, string productId, string? runtim
         string path = Path.Combine(root, "operation.lock");
         InstallFiles.CheckNoLinks(path);
         Directory.CreateDirectory(root);
-        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        FileStream file;
+        try { file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException error) when ((error.HResult & 0xFFFF) is 32 or 33)
         {
             throw new InvalidOperationException("An installer operation is already in progress for this folder.", error);
+        }
+        try
+        {
+            EnsureCurrentRuntime();
+            return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
         }
     }
 
@@ -154,6 +221,9 @@ internal sealed class InstallStore(string root, string productId, string? runtim
     internal RunningGame? ReadRunning() => Read<RunningGame>(RunningFile);
 
     internal void WriteRunning(RunningGame running) => Write(RunningFile, running);
+
+    internal NoticeAcceptance? ReadAcceptance(string noticeHash) =>
+        Read<NoticeAcceptance>(Path.Combine(root, "Agreements", noticeHash + ".json"));
 
     internal void RecordAcceptance(NoticeAcceptance acceptance)
     {
