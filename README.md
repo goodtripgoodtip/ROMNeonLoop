@@ -63,6 +63,6 @@ To remove the mod, open **Setup options** in the launcher and choose **Remove Ne
 
 </details>
 
-An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
+An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip) · [GoodTripReviews on Steam](https://store.steampowered.com/curator/46773323-goodtripreviews/) · [YouTube](https://www.youtube.com/@GoodTripGoodTip) · [TikTok](https://www.tiktok.com/@goodtripgoodtip)
 
 [Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md) · [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) ([MIT License](GitSource/InstallerShared/LICENSE))
