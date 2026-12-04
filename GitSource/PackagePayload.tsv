@@ -189,24 +189,7 @@ Effects/bin/Runtime/Shaders/SMAA.fx	72CF99D657BF473F970399CE329E7C1E248264171584
 Effects/bin/Runtime/Shaders/SMAA.fxh	EE18B0F376585338CDB477A0900757CEBAC86D3C476EF99955348B55818C8310
 Effects/bin/Runtime/Textures/AreaTex.png	0044E6B420A8D98A9DC6A60BEDBD43F75CD15AC6052FDEDFB2F2F55D3077BEED
 Effects/bin/Runtime/Textures/SearchTex.png	55A97853AB64174245701ACCF315AB63D41776C9CB2AA14C675E653684FD96F3
-Effects/CutsceneSetup/bandit-infer.tar.gz	45B33A734FBDEDE6A659DF9DD2D8CFDAF0DD2C3B750D2DED51ABAD6245351424
-Effects/CutsceneSetup/BuildDynamicVideos.py	-
-Effects/CutsceneSetup/DownloadAssets.json	-
-Effects/CutsceneSetup/GenerateCutscenes.py	-
-Effects/CutsceneSetup/NativeRuntime/concrt140.dll	54716F0738AF891F283D213B5C8D11B25896BB8EE3097D301EAE718560CF974E
-Effects/CutsceneSetup/NativeRuntime/msvcp140_1.dll	206C931BF90FDAD8816DE3B5E2EF80B2BCAA9406C89ECC05FE6FDDFFE251E982
-Effects/CutsceneSetup/NativeRuntime/msvcp140_2.dll	D50D7883F20D1DC6191768D3746F52DD9CAC89C346FFAED5BE1F110C2F34A838
-Effects/CutsceneSetup/NativeRuntime/msvcp140_atomic_wait.dll	3D0CBFAA1BF3EECF5A3F4491D2960EE803CB994F30292C6ADC4A07C498F60E2B
-Effects/CutsceneSetup/NativeRuntime/msvcp140_codecvt_ids.dll	8A65C7596EF2E6938731F5A1058E7E40145B6D97967CC649231A076B9A608D78
-Effects/CutsceneSetup/NativeRuntime/msvcp140.dll	7C26614E1D733892C2DEAC7E245CE115504B1D80592DD0A01B08E3E5A55F89CA
-Effects/CutsceneSetup/NativeRuntime/vcruntime140_1.dll	A7146C08F89FE5B04541AB507CDB59FF7B44534D4BA3C668A426C6450A03434E
-Effects/CutsceneSetup/NativeRuntime/vcruntime140.dll	D1F4225DF2CD877DBF130D5668A021DCE3F94118455FF5EC952061C30AFC9CE7
-Effects/CutsceneSetup/ReleaseAssets.json	-
-Effects/CutsceneSetup/RemixVideos.py	-
-Effects/CutsceneSetup/SetupCutscenes.ps1	-
-Effects/CutsceneSetup/SplitVideos.py	-
-Effects/CutsceneSetup/VideoDynamics.tsv	-
-Effects/CutsceneSetup/Videos.tsv	-
+Effects/bin/MusicPack/ReleaseAssets.json	-
 Effects/ProfileLogo.rgba	-
 Effects/Profiles.json	-
 Effects/ReShade.ini	-
@@ -217,8 +200,6 @@ LICENSE	-
 Play with Effects.exe	-
 Soundtrack Credits.md	-
 Start Here.txt	-
-Third-party notices/Bandit Infer NOTICE.txt	-
-Third-party notices/Bandit Infer.txt	-
 Third-party notices/Components.md	-
 Third-party notices/Dear ImGui.txt	-
 Third-party notices/DSP-SOURCE.md	-

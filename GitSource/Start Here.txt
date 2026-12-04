@@ -12,15 +12,9 @@ saves stay.
 Press F10 in the game for graphics, music, and gameplay options. Press
 Alt+Enter to switch between a window and borderless fullscreen.
 
-Easy Install preselects Dark Synthwave. Select the soundtracks you want and
-setup prepares their replacement cutscenes. The offline installer includes
-the files for CPU processing. Review your gameplay options before Play Now.
-You can switch soundtracks in F10 > Music, including the original soundtrack.
-
-To remix the cutscenes after adding a pack, open Setup options > Customize
-installation and select the pack under Replacement cutscenes. This takes
-longer. Setup shows each missing tool and lets you download it, choose your
-own copy, or skip cutscene setup to keep the original videos.
+Easy Install preselects Dark Synthwave. Choose the soundtrack packs you want
+and review your gameplay options before Play Now. Switch soundtracks in
+F10 > Music, or choose the original soundtrack.
 
 Steam's Play button still opens the original game. If Steam is not found
 automatically, select Find game and choose the game's folder.

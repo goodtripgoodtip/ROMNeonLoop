@@ -101,17 +101,14 @@ try {
             if ($OfflineAssets) {
                 $manifestRoot = Join-Path $PSScriptRoot 'Effects/Music'
                 $musicAssets = @(Get-Content -LiteralPath "$manifestRoot/ReleaseAssets.json" -Raw | ConvertFrom-Json)
-                $assets = $musicAssets
-                $assets += @(Get-Content -LiteralPath "$manifestRoot/DownloadAssets.json" -Raw | ConvertFrom-Json |
-                    Where-Object group -ne 'cu128')
-                foreach ($asset in $assets) {
+                foreach ($asset in $musicAssets) {
                     $name = $asset.filename
                     if ([IO.Path]::GetFileName($name) -cne $name) { throw "Invalid offline asset name: $name" }
                     $input = Get-Item -LiteralPath (Join-Path $OfflineAssets $name)
                     if ($input.Length -ne $asset.bytes -or (Get-FileHash -LiteralPath $input.FullName).Hash -ne $asset.sha256) {
                         throw "Offline asset failed verification: $name"
                     }
-                    if ($asset.key) { Test-MusicArchive $input.FullName $asset.key }
+                    Test-MusicArchive $input.FullName $asset.key
                     $entry = "OfflineAssets/$name"
                     if ($files.ContainsKey($entry)) { throw "Duplicate package entry: $entry" }
                     $files[$entry] = $true

@@ -22,7 +22,6 @@ if (!$LauncherOnly -and (Test-Path -LiteralPath $outputRoot) -and
 $target = Join-Path $outputRoot 'Effects'
 $runtime = Join-Path $target 'bin\Runtime'
 $pack = Join-Path $target 'bin\MusicPack'
-$setup = Join-Path $target 'CutsceneSetup'
 $work = Join-Path $PSScriptRoot '.build'
 
 function Publish-Launcher {
@@ -35,10 +34,8 @@ function Publish-Launcher {
     if ($LASTEXITCODE) { throw 'The .NET 10 launcher could not be published.' }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'InstallerShared\LICENSE'), (Join-Path $PSScriptRoot 'InstallerShared\HOBBY-TERMS.txt'),
         (Join-Path $PSScriptRoot 'Start Here.txt') -Destination $outputRoot -Force
-    [IO.Directory]::CreateDirectory($setup) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $music 'SetupCutscenes.ps1') -Destination $setup -Force
-    if (Test-Path -LiteralPath (Join-Path $setup 'ReleaseAssets.json')) {
-        Copy-Item -LiteralPath (Join-Path $music 'ReleaseAssets.json') -Destination $setup -Force
+    if (Test-Path -LiteralPath (Join-Path $pack 'ReleaseAssets.json')) {
+        Copy-Item -LiteralPath (Join-Path $music 'ReleaseAssets.json') -Destination $pack -Force
     }
     $assets = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'obj\project.assets.json') | ConvertFrom-Json
     $notices = Join-Path $outputRoot 'Third-party notices'
@@ -69,23 +66,13 @@ if ($LauncherOnly) {
 
 if (!$SteamGame) { throw 'Provide -SteamGame for a full source build, or choose -LauncherOnly.' }
 $managed = Join-Path (Resolve-Path -LiteralPath $SteamGame).Path 'ROM_Data\Managed'
-$runtime, $pack, $setup, $work | ForEach-Object { [IO.Directory]::CreateDirectory($_) | Out-Null }
+$runtime, $pack, $work | ForEach-Object { [IO.Directory]::CreateDirectory($_) | Out-Null }
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (!(Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio Build Tools with Desktop development with C++.' }
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) { throw 'The Visual Studio x64 C++ build tools are missing.' }
 $developer = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
-$crtNames = 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll',
-    'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll'
-$crt = Get-ChildItem -Path (Join-Path $vs 'VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT') -Directory |
-    Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
-if (!$crt) { throw 'Install the Visual Studio x64 C++ Redistributable build component to bundle the private audio runtime DLLs.' }
-$audioRuntime = Join-Path $setup 'NativeRuntime'
-[IO.Directory]::CreateDirectory($audioRuntime) | Out-Null
-foreach ($name in $crtNames) {
-    Copy-Item -LiteralPath (Join-Path $crt.FullName $name) -Destination $audioRuntime -Force
-}
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $cecil = Join-Path $vendor 'Mono.Cecil\Mono.Cecil.dll'
 $imgui = Join-Path $vendor 'imgui-3912b3d9a9c1b3f17431aebafd86d2f40ee6e59c'
@@ -146,14 +133,9 @@ try {
     $sourceLogo.Dispose()
 }
 Get-ChildItem -LiteralPath "$effects\Runtime" | Copy-Item -Destination $runtime -Recurse -Force
-foreach ($name in 'Cues.tsv', 'CueDynamics.tsv', 'CueFrames.tsv', 'StoryBeats.tsv', 'Ready.txt') {
+foreach ($name in 'Cues.tsv', 'CueDynamics.tsv', 'CueFrames.tsv', 'StoryBeats.tsv', 'Ready.txt', 'ReleaseAssets.json') {
     Copy-Item -LiteralPath (Join-Path $music $name) -Destination $pack -Force
 }
-foreach ($name in 'SetupCutscenes.ps1', 'DownloadAssets.json', 'ReleaseAssets.json', 'GenerateCutscenes.py', 'SplitVideos.py', 'RemixVideos.py', 'BuildDynamicVideos.py',
-    'VideoDynamics.tsv', 'Videos.tsv') {
-    Copy-Item -LiteralPath (Join-Path $music $name) -Destination $setup -Force
-}
-Copy-Item -LiteralPath "$vendor\bandit-infer.tar.gz" -Destination $setup -Force
 $notices = Join-Path $outputRoot 'Third-party notices'
 [IO.Directory]::CreateDirectory($notices) | Out-Null
 Get-ChildItem -LiteralPath "$vendor\Notices" -File | Copy-Item -Destination $notices -Force
