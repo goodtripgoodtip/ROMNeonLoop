@@ -5,7 +5,7 @@ Run NeonLoop-Setup.exe. When setup finishes, choose Play Now.
 
 If NeonLoop is already installed, setup offers Reinstall or Uninstall.
 You can also uninstall from Windows Settings or Setup options in the
-launcher. Setup asks before removing shortcuts and firewall rules,
+launcher. Setup asks before removing shortcuts,
 downloaded files and settings, and the installed mod. Your Steam game and
 saves stay.
 
