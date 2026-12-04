@@ -4,7 +4,7 @@
 
 **20 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.0106/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
 
 Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own Steam copy. The download contains no original game files.
 
@@ -15,7 +15,7 @@ Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own St
 ## Start playing
 
 1. Install **2064: Read Only Memories** through Steam and close the game.
-2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
+2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.0106/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
 3. In the game, press **F10** to open or close NeonLoop’s **Gameplay**, **Effects**, and **Music** menu.
 
 ## Gameplay and accessibility
@@ -51,7 +51,7 @@ Give a quiet conversation, a nightclub, and a chase different sounds with **Dark
 - **Keep the original music** by clearing Dark Synthwave during Easy Install.
 - **Add a soundtrack later** through **Get music packs** in the launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
 
-[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
+[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.0106/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.0106/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.0106/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
 
 <details>
 <summary>Find your Steam game or uninstall NeonLoop</summary>
@@ -62,7 +62,7 @@ To remove the mod, open **Setup options** in the launcher and choose **Remove Ne
 
 </details>
 
-An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
+An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry. · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
 
 [Buy me a coffee on Patreon for $5](https://www.patreon.com/17222283/join).
 
