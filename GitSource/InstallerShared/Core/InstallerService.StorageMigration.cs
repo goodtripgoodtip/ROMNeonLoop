@@ -151,16 +151,16 @@ public sealed partial class InstallerService
             TryCleanStage(previous, events);
     }
 
-    private bool CanMigrateStorage(InstallReceipt? active, WindowsInstallState? windows) =>
+    private bool CanMigrateStorage(InstallReceipt? active) =>
         active is not null && definition.Managed?.ConsolidateStorage == true && SamePath(productDirectory, store.Root) &&
-        !SamePath(store.Runtime, InstallStore.CentralRuntime(store.Root)) && windows?.Network != InstallerNetworkChoice.BlockOutbound &&
+        !SamePath(store.Runtime, InstallStore.CentralRuntime(store.Root)) &&
         store.IsManagedOwner();
 
     private InstallReceipt CheckMigration()
     {
         InstallReceipt? active = store.ReadReceipt(store.ReadState().Active);
-        if (!CanMigrateStorage(active, store.ReadWindows()) || !IsUsable(active!))
-            throw new InvalidOperationException("Storage can move only for a verified installation without active private-copy outbound blocks.");
+        if (!CanMigrateStorage(active) || !IsUsable(active!))
+            throw new InvalidOperationException("Storage can move only for a verified installation.");
         return active!;
     }
 

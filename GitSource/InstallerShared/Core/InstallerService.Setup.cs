@@ -89,7 +89,7 @@ public sealed partial class InstallerService
         cancellationToken.ThrowIfCancellationRequested();
         InstallReviewAction[] steps =
         [
-            new("Shortcuts and firewall rules", "Remove this installation’s shortcuts and firewall rules it added for its private game copy."),
+            new("Shortcuts", "Remove this installation’s shortcuts."),
             new("Downloads and settings", "Remove setup downloads, generated caches, helper packages, and the installer’s saved options. Keep saves and setup logs."),
             new("Installed files", "Remove files recorded by this installer and its Windows Apps entry. Keep other files and the original game.")
         ];
@@ -104,19 +104,6 @@ public sealed partial class InstallerService
             throw new InvalidOperationException("Confirm all three steps of the current removal review.");
         return RemoveCoreAsync(review, interaction, progress, cancellationToken);
     }
-
-    public async Task ApplyNetworkChoiceAsync(InstallerNetworkChoice choice, IInstallerSetupInteraction interaction,
-        CancellationToken cancellationToken = default)
-    {
-        if (choice is not (InstallerNetworkChoice.Allow or InstallerNetworkChoice.BlockOutbound) || !HasPrivateNetwork)
-            throw new ArgumentException("Choose a supported private-copy network option.", nameof(choice));
-        using FileStream operation = store.OpenLock();
-        EnsureNoGame();
-        InstallReceipt receipt = store.ReadReceipt(store.ReadState().Active) ?? throw new InvalidOperationException("Install the private game first.");
-        await UpdateNetworkAsync(receipt, choice, interaction, cancellationToken).ConfigureAwait(false);
-    }
-
-    private bool HasPrivateNetwork => definition.Mode == InstallMode.PrivateGameCopy && definition.Managed?.PrivateNetworkPrograms.Count > 0;
 
     private static string SafeLocalDirectory(string path, bool allowDriveRoot = false)
     {
@@ -151,7 +138,7 @@ public sealed partial class InstallerService
     {
         if (definition.Managed is null || platform is null)
             return;
-        WindowsInstallState previous = store.ReadWindows() ?? new WindowsInstallState(null, InstallerNetworkChoice.Unchanged, []);
+        WindowsInstallState previous = store.ReadWindows() ?? new WindowsInstallState(null);
         InstallerRegistration registration = await ReviewRegistrationAsync(request, previous, interaction, token).ConfigureAwait(false);
         store.WriteWindows(previous with { Registration = registration });
         await platform.RegisterAsync(registration, token).ConfigureAwait(false);
@@ -166,16 +153,6 @@ public sealed partial class InstallerService
                 .ConfigureAwait(false))
             throw new OperationCanceledException("Program Files setup was declined. Choose a writable location or retry.", token);
         return registration;
-    }
-
-    private async Task ApplySetupIntegrationAsync(InstallReceipt receipt, InstallRequest request, IInstallerInteraction? interaction,
-        CancellationToken token)
-    {
-        if (definition.Managed is null)
-            return;
-        await RegisterAsync(request, interaction, token).ConfigureAwait(false);
-        if (request.Mode == SetupMode.Custom && request.Network != InstallerNetworkChoice.Unchanged)
-            await UpdateNetworkAsync(receipt, request.Network, interaction, token).ConfigureAwait(false);
     }
 
     private SetupSession? PlanSetupSession(InstallRequest request, SetupSession? previous, string[] installed, bool unfinished, bool mayPlay)
@@ -196,7 +173,7 @@ public sealed partial class InstallerService
         return new SetupSession(basis with
         {
             Components = components, SourceGameDirectory = request.SourceGameDirectory,
-            Intent = InstallIntent.AddComponents, Network = InstallerNetworkChoice.Unchanged, LocalAsset = local
+            Intent = InstallIntent.AddComponents, LocalAsset = local
         }, Complete: false, LimitedPlayAccepted: mayPlay || previous.LimitedPlayAccepted);
     }
 
@@ -336,11 +313,6 @@ public sealed partial class InstallerService
         if (definition.Managed is { } managed)
         {
             InstallFiles.CheckSegment(managed.Publisher);
-            if (managed.PrivateNetworkPrograms.Count > 0 && definition.Mode != InstallMode.PrivateGameCopy)
-                throw new ArgumentException("Firewall rules require a private game copy.");
-            foreach (string program in managed.PrivateNetworkPrograms)
-                if (string.IsNullOrWhiteSpace(program) || !Path.GetExtension(program).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException("Private network programs must be relative EXE paths.");
             ValidateCleanupFolders(managed.CleanupFolders);
         }
         var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -378,69 +350,16 @@ public sealed partial class InstallerService
                 throw new ArgumentException("Setting IDs and labels must be defined and IDs must be unique.");
     }
 
-    private async Task UpdateNetworkAsync(InstallReceipt receipt, InstallerNetworkChoice choice, IInstallerInteraction? interaction, CancellationToken token)
-    {
-        if (choice == InstallerNetworkChoice.Unchanged || platform is null || !HasPrivateNetwork)
-            return;
-        WindowsInstallState previous = store.ReadWindows() ?? new WindowsInstallState(null, InstallerNetworkChoice.Unchanged, []);
-        InstallerFirewallRule[] target = choice == InstallerNetworkChoice.BlockOutbound ? RulesFor(receipt) : [];
-        InstallerFirewallRule[] retired = previous.Rules.Except(target).ToArray();
-        var changes = new List<(InstallerNetworkChoice Choice, IReadOnlyList<InstallerFirewallRule> Rules)>();
-        if (retired.Length > 0)
-            changes.Add((InstallerNetworkChoice.Allow, platform.FindPolicyChanges(retired, InstallerNetworkChoice.Allow)));
-        if (target.Length > 0)
-            changes.Add((InstallerNetworkChoice.BlockOutbound, platform.FindPolicyChanges(target, InstallerNetworkChoice.BlockOutbound)));
-        InstallReviewAction[] review = changes.SelectMany(change => change.Rules.Select(rule => new InstallReviewAction(
-            change.Choice == InstallerNetworkChoice.Allow ? "Remove outbound block" : "Add outbound block", rule.Description))).ToArray();
-        if (review.Length > 0 && !await ApproveChangesAsync(interaction, review, token).ConfigureAwait(false))
-            throw new OperationCanceledException("Network changes were declined. Existing rules were kept.", token);
-        InstallerRegistration registration = previous.Registration ?? Registration(new InstallerShortcuts(false, false));
-        if (review.Length > 0)
-        {
-            store.WriteWindows(previous with { Rules = previous.Rules.Union(target).ToArray() });
-            foreach (var change in changes.Where(change => change.Rules.Count > 0))
-                await platform.ApplyPolicyAsync(registration, change.Rules, change.Choice, token).ConfigureAwait(false);
-        }
-        store.WriteWindows(previous with { Network = choice, Rules = target });
-    }
-
-    private InstallerFirewallRule[] RulesFor(InstallReceipt receipt)
-    {
-        string root = store.Content(receipt.Id);
-        var rules = new List<InstallerFirewallRule>();
-        foreach (string program in definition.Managed!.PrivateNetworkPrograms)
-        {
-            string fullPath = InstallFiles.Under(root, program);
-            InstallFiles.CheckNoLinks(fullPath);
-            if (!File.Exists(fullPath) || !receipt.Files.Any(file => SamePath(InstallFiles.Under(root, file.Path), fullPath)))
-                continue;
-            rules.Add(WindowsInstallerPlatform.MakeRule(definition, fullPath));
-        }
-        if (rules.Count == 0)
-            throw new InvalidOperationException("The private copy has no configured network targets.");
-        return rules.ToArray();
-    }
-
     private static Task<bool> ApproveChangesAsync(IInstallerInteraction? interaction, IReadOnlyList<InstallReviewAction> changes, CancellationToken token) =>
         interaction is IInstallerSetupInteraction setup ? setup.ApprovePlatformChangesAsync(changes, token) : Task.FromResult(false);
 
-    private string RemovalIdentity() => $"{store.ReadState().Active}|{string.Join(',', store.Generations().Order())}|{store.ReadWindows()?.Network}";
+    private string RemovalIdentity() => $"{store.ReadState().Active}|{string.Join(',', store.Generations().Order())}";
 
-    private async Task RemoveSetupIntegrationAsync(IInstallerInteraction? interaction, InstallerEvents events, CancellationToken token)
+    private void RemoveSetupIntegration(InstallerEvents events)
     {
-        if (platform is null || store.ReadWindows() is not { Registration: { } registration } owned)
+        if (platform is null || store.ReadWindows() is not { Registration: { } registration })
             return;
-        events.Report("Removing shortcuts and private-copy firewall rules");
-        if (owned.Rules.Length > 0)
-        {
-            IReadOnlyList<InstallerFirewallRule> changes = platform.FindPolicyChanges(owned.Rules, InstallerNetworkChoice.Allow);
-            if (changes.Count > 0 && !await ApproveChangesAsync(interaction,
-                changes.Select(rule => new InstallReviewAction("Remove outbound block", rule.Description)).ToArray(), token).ConfigureAwait(false))
-                throw new OperationCanceledException("Firewall removal was declined. Retry uninstall to finish.", token);
-            if (changes.Count > 0)
-                await platform.ApplyPolicyAsync(registration, changes, InstallerNetworkChoice.Allow, token).ConfigureAwait(false);
-            store.WriteWindows(owned with { Rules = [], Network = InstallerNetworkChoice.Unchanged });
-        }
+        events.Report("Removing shortcuts");
         platform.RemoveShortcuts(registration);
     }
 

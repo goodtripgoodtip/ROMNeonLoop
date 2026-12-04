@@ -6,7 +6,6 @@ public enum InstallIntent { Install, Reinstall, AddComponents, Upgrade }
 
 public enum InstallerVersionRelation { NoInstallation, SameVersion, UpgradeAvailable, InstallerOlder, Unordered }
 
-public enum InstallerNetworkChoice { Unchanged, Allow, BlockOutbound }
 
 public sealed record InstallerComponentGroup(string Id, string Name, bool Exclusive = false);
 
@@ -24,7 +23,6 @@ public sealed record ManagedInstaller(string Publisher)
     public bool OfferCleanupAfterSetup { get; init; } = true;
     public IReadOnlyList<InstallerCleanupFolder> CleanupFolders { get; init; } = [];
     public InstallerShortcuts DefaultShortcuts { get; init; } = new();
-    public IReadOnlyList<string> PrivateNetworkPrograms { get; init; } = [];
 }
 
 public sealed record InstallerServiceOptions
@@ -73,20 +71,12 @@ public sealed record InstallerRegistration(string ProductId, string Publisher, s
     public string? RuntimeDirectory { get; init; }
 }
 
-public sealed record InstallerFirewallRule(string Name, string Group, string Program)
-{
-    public string Description => $"{Name}: block outbound traffic on all network profiles for {Program}";
-}
-
 public interface IInstallerPlatform
 {
     string? FindInstallation(InstallerDefinition definition);
     Task RegisterAsync(InstallerRegistration registration, CancellationToken cancellationToken);
     void RemoveShortcuts(InstallerRegistration registration);
     Task RemoveRegistrationAsync(InstallerRegistration registration, CancellationToken cancellationToken);
-    IReadOnlyList<InstallerFirewallRule> FindPolicyChanges(IReadOnlyList<InstallerFirewallRule> rules, InstallerNetworkChoice choice);
-    Task ApplyPolicyAsync(InstallerRegistration registration, IReadOnlyList<InstallerFirewallRule> rules,
-        InstallerNetworkChoice choice, CancellationToken cancellationToken);
 }
 
 public interface IInstallerUpgradePlatform : IInstallerPlatform
@@ -97,10 +87,10 @@ public interface IInstallerUpgradePlatform : IInstallerPlatform
 [Flags]
 public enum RemovalApproval
 {
-    ShortcutsAndFirewall = 1,
+    Shortcuts = 1,
     DownloadsAndSettings = 2,
     InstalledFiles = 4,
-    All = ShortcutsAndFirewall | DownloadsAndSettings | InstalledFiles
+    All = Shortcuts | DownloadsAndSettings | InstalledFiles
 }
 
 public sealed class RemoveReview

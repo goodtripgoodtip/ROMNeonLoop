@@ -81,10 +81,10 @@ public sealed partial class InstallerService
         bool unfinished = skipped.Count > 0 || jobs.Length > 0;
         state = state with { Session = PlanSetupSession(request, previousPending, InstalledComponents(active, state), unfinished, mayPlay) };
         if (previousActiveId is not null && previousActiveId != active.Id)
-            await PublishInstalledGenerationAsync(active, request, interaction, state, events, token).ConfigureAwait(false);
+            await PublishInstalledGenerationAsync(request, interaction, state, events, token).ConfigureAwait(false);
         else
         {
-            await ApplySetupIntegrationAsync(active, request, interaction, token).ConfigureAwait(false);
+            await RegisterAsync(request, interaction, token).ConfigureAwait(false);
             store.WriteState(state);
         }
         if (jobs.Length > 0)

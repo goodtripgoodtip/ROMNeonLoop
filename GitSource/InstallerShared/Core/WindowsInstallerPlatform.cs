@@ -94,23 +94,6 @@ public sealed partial class WindowsInstallerPlatform : IInstallerUpgradePlatform
             Registry.CurrentUser.DeleteSubKey(Key(definition), throwOnMissingSubKey: false);
     }
 
-    public IReadOnlyList<InstallerFirewallRule> FindPolicyChanges(IReadOnlyList<InstallerFirewallRule> rules, InstallerNetworkChoice choice) =>
-        rules.Count == 0 ? [] : ChangedRules(rules, choice);
-
-    public async Task ApplyPolicyAsync(InstallerRegistration registration, IReadOnlyList<InstallerFirewallRule> rules,
-        InstallerNetworkChoice choice, CancellationToken cancellationToken)
-    {
-        ValidateRegistration(registration);
-        if (choice is not (InstallerNetworkChoice.Allow or InstallerNetworkChoice.BlockOutbound))
-            throw new ArgumentException("Choose an applicable firewall operation.", nameof(choice));
-        if (rules.Count == 0)
-            return;
-        await RunElevatedAsync(["firewall", choice.ToString(), registration.StateDirectory!, .. rules.Select(rule => rule.Name)], cancellationToken)
-            .ConfigureAwait(false);
-        if (ChangedRules(rules, choice).Count != 0)
-            throw new IOException("Windows did not apply the reviewed firewall changes.");
-    }
-
     public static async Task<int?> RunWorkerAsync(InstallerDefinition definition, string[] args, CancellationToken cancellationToken = default)
     {
         if (args.Length < 3 || args[0] != Worker)
@@ -138,12 +121,6 @@ public sealed partial class WindowsInstallerPlatform : IInstallerUpgradePlatform
             {
                 string destination = InstallerService.GetManagedProductDirectory(definition, programFiles: true);
                 await platform.RunProtectedUpgradeAsync(destination, upgradeId, args[1] == "rollback-upgrade", cancellationToken).ConfigureAwait(false);
-                return 0;
-            }
-            if (args.Length >= 5 && args[1] == "firewall" &&
-                Enum.TryParse(args[2], out InstallerNetworkChoice choice) && choice is InstallerNetworkChoice.Allow or InstallerNetworkChoice.BlockOutbound)
-            {
-                platform.ApplyOwnedFirewall(Path.GetFullPath(args[3]), args[4..], choice);
                 return 0;
             }
         }
@@ -208,107 +185,6 @@ public sealed partial class WindowsInstallerPlatform : IInstallerUpgradePlatform
         foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script)) })
             start.ArgumentList.Add(argument);
         using Process? cleanup = Process.Start(start);
-    }
-
-    internal static InstallerFirewallRule MakeRule(InstallerDefinition product, string executable)
-    {
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(executable.ToUpperInvariant())))[..20];
-        string group = $"{product.Managed!.Publisher} {product.Id} Network Privacy";
-        return new InstallerFirewallRule($"{product.Id} outbound block {key}", group, executable);
-    }
-
-    private void ApplyOwnedFirewall(string stateDirectory, string[] names, InstallerNetworkChoice choice)
-    {
-        if (definition.Mode != InstallMode.PrivateGameCopy || definition.Managed is not { PrivateNetworkPrograms.Count: > 0 } managed)
-            throw new InvalidOperationException("The product has no private network executables.");
-        RuntimeLocation? recorded = InstallStore.ReadRuntime(stateDirectory);
-        var store = new InstallStore(stateDirectory, definition.Id, recorded?.Directory);
-        if (!store.IsManagedOwner())
-            throw new InvalidDataException("The setup state does not belong to this product.");
-        if (recorded is not null)
-            store.ValidateRuntimeOwner();
-        WindowsInstallState state = store.ReadWindows() ?? throw new InvalidOperationException("The setup operation is missing.");
-        InstallerRegistration registration = state.Registration ?? throw new InvalidOperationException("The product registration is missing.");
-        ValidateRegistration(registration);
-        if (!Same(stateDirectory, registration.StateDirectory!) || !Same(store.Runtime, registration.RuntimeDirectory!))
-            throw new InvalidDataException("The private copy no longer matches this installation.");
-        foreach (string name in names.Distinct(StringComparer.Ordinal))
-        {
-            InstallerFirewallRule rule = state.Rules.Single(item => item.Name == name);
-            string installs = Path.Combine(store.Runtime, "Installs");
-            string relative = Path.GetRelativePath(installs, rule.Program);
-            string[] parts = relative.Split(Path.DirectorySeparatorChar, 3);
-            if (parts.Length != 3 || !Guid.TryParseExact(parts[0], "N", out _) || parts[1] != "Content" || rule != MakeRule(definition, rule.Program) ||
-                !managed.PrivateNetworkPrograms.Any(path => Same(InstallFiles.Under(store.Content(parts[0]), path), rule.Program)))
-                throw new InvalidDataException("The firewall target is outside the configured private copy.");
-            InstallFiles.CheckNoLinks(rule.Program);
-            if (choice == InstallerNetworkChoice.BlockOutbound)
-            {
-                if (store.ReadReceipt(parts[0]) is not { SourceDirectory: { } original } receipt ||
-                    !receipt.Files.Any(file => Same(InstallFiles.Under(store.Content(parts[0]), file.Path), rule.Program)) || !File.Exists(rule.Program))
-                    throw new InvalidDataException("The private executable is no longer owned by this install.");
-                InstallFiles.RequireSeparate(original, store.Runtime);
-            }
-            ApplyOneRule(rule, choice);
-        }
-    }
-
-    private static List<InstallerFirewallRule> ChangedRules(IReadOnlyList<InstallerFirewallRule> rules, InstallerNetworkChoice choice)
-    {
-        dynamic policy = CreateCom("HNetCfg.FwPolicy2");
-        if (choice == InstallerNetworkChoice.BlockOutbound)
-            foreach (int profile in new[] { 1, 2, 4 })
-                if ((policy.CurrentProfileTypes & profile) != 0 && !policy.FirewallEnabled[profile])
-                    throw new InvalidOperationException("Enable Windows Firewall on the active profile before using the outbound block.");
-        var changes = new List<InstallerFirewallRule>();
-        foreach (InstallerFirewallRule rule in rules)
-        {
-            object? existing = FindRule(policy.Rules, rule);
-            if (choice == InstallerNetworkChoice.Allow ? existing is not null : existing is null || !IsBlockRule((dynamic)existing))
-                changes.Add(rule);
-        }
-        return changes;
-    }
-
-    private static bool IsBlockRule(dynamic rule) => rule.Enabled && rule.Direction == 2 && rule.Action == 0 &&
-        rule.Profiles == int.MaxValue && rule.Protocol == 256;
-
-    private static void ApplyOneRule(InstallerFirewallRule target, InstallerNetworkChoice choice)
-    {
-        dynamic policy = CreateCom("HNetCfg.FwPolicy2");
-        dynamic rules = policy.Rules;
-        dynamic? current = FindRule(rules, target);
-        if (choice == InstallerNetworkChoice.Allow)
-        {
-            if (current is not null)
-                rules.Remove(target.Name);
-            return;
-        }
-        dynamic rule = current ?? CreateCom("HNetCfg.FWRule");
-        rule.Name = target.Name;
-        rule.Grouping = target.Group;
-        rule.Description = target.Description;
-        rule.ApplicationName = target.Program;
-        rule.Protocol = 256;
-        rule.Direction = 2;
-        rule.Action = 0;
-        rule.Profiles = int.MaxValue;
-        rule.Enabled = true;
-        if (current is null)
-            rules.Add(rule);
-    }
-
-    private static object? FindRule(dynamic rules, InstallerFirewallRule target)
-    {
-        foreach (dynamic rule in rules)
-        {
-            if (!string.Equals((string)rule.Name, target.Name, StringComparison.OrdinalIgnoreCase))
-                continue;
-            if ((string)rule.Grouping != target.Group || !Same((string)rule.ApplicationName, target.Program))
-                throw new InvalidDataException("An unrelated Windows Firewall rule uses the expected name.");
-            return rule;
-        }
-        return null;
     }
 
     private async Task DeployLauncherAsync(string directory, string? source, InstallerPackage? bundled, CancellationToken token)

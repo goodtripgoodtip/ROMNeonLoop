@@ -25,7 +25,6 @@ public sealed partial class InstallerService
         {
             Components = components,
             SourceGameDirectory = sourceGameDirectory,
-            Network = InstallerNetworkChoice.Unchanged,
             AllowCapabilityChecks = false,
             LocalAsset = local
         };
@@ -191,7 +190,7 @@ public sealed partial class InstallerService
         }
         events.Stage("Activate the upgrade", null, selected.Length + 1, selected.Length + 2);
         token.ThrowIfCancellationRequested();
-        await PublishInstalledGenerationAsync(next, request, interaction, nextState with
+        await PublishInstalledGenerationAsync(request, interaction, nextState with
         {
             Session = PlanSetupSession(request, previousPending, installed, unfinished,
                 mayPlay: skipped.Count == 0 || previousPending?.LimitedPlayAccepted == true)

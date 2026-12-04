@@ -92,11 +92,11 @@ public sealed partial class InstallerService
             RuntimeDirectory = store.Runtime, CanRemove = active is not null || windows is not null ||
                 store.Generations().Any(id => store.ReadReceipt(id) is not null) || session is not null,
             SettingsPending = active is not null && definition.Settings.Count > 0 && store.ReadSettings() is null,
-            Shortcuts = windows?.Registration?.Shortcuts, Network = windows?.Network ?? InstallerNetworkChoice.Unchanged,
+            Shortcuts = windows?.Registration?.Shortcuts,
             PendingRequest = session is { Complete: false } ? session.Request : null,
             LimitedPlayAccepted = session?.LimitedPlayAccepted == true,
             VersionRelation = VersionRelation(active?.Version, definition.Version),
-            CanMigrateStorage = CanMigrateStorage(active, windows)
+            CanMigrateStorage = CanMigrateStorage(active)
         };
     }
 
@@ -141,12 +141,8 @@ public sealed partial class InstallerService
         Dictionary<string, OwnedFile[]> retained = request.Intent is InstallIntent.Upgrade or InstallIntent.AddComponents
             ? await FindRetainedComponentsAsync(active, stamp, selected, cancellationToken).ConfigureAwait(false) : new();
         var actions = new List<InstallReviewAction>();
-        bool preserveBlocks = HasPrivateNetwork && request.Network == InstallerNetworkChoice.Unchanged &&
-            store.ReadWindows()?.Network == InstallerNetworkChoice.BlockOutbound;
         if (request.Intent == InstallIntent.Upgrade)
             actions.Add(new("Upgrade in place", $"Upgrade from {active!.Version} to {definition.Version}. Keep the current installation available until the replacement is ready."));
-        if (preserveBlocks)
-            actions.Add(new("Preserve network privacy", "If the private game copy changes, review its new outbound block rules before requesting Windows permission."));
         long sourceBytes = 0;
         if (definition.Mode == InstallMode.PrivateGameCopy)
         {
@@ -183,10 +179,6 @@ public sealed partial class InstallerService
             actions.Add(new(component.Name, description));
             DescribeContent(component.Name, component.Content, request, actions, reviewAssets);
         }
-        if (request.Network != InstallerNetworkChoice.Unchanged)
-            actions.Add(new("Private-copy network", request.Network == InstallerNetworkChoice.BlockOutbound
-                ? $"Outbound blocks on all profiles for {string.Join(", ", definition.Managed!.PrivateNetworkPrograms)}. Exact paths will be shown before approval."
-                : "Restore normal network access by removing this product’s recorded outbound blocks."));
         if (definition.Managed is not null)
             actions.Add(new("Windows integration", $"Register the launcher and chosen shortcuts for {productDirectory}."));
         actions.Add(new("Activate the installation", $"Record installed files and activate the completed game under {store.Runtime}. Play is a separate action."));
@@ -194,8 +186,7 @@ public sealed partial class InstallerService
         return new InstallReview(definition, package, request, productDirectory, source, stamp, actions.ToArray(),
             reviewAssets.DistinctBy(asset => asset.Id, StringComparer.OrdinalIgnoreCase).ToArray(), storage, active, retained.Keys.ToArray(), resumeIdentity)
         {
-            NoticePreviouslyAccepted = request.Intent == InstallIntent.Upgrade && definition.Notice is { } notice && AcceptedNotice(notice),
-            PreservesOutboundBlocks = preserveBlocks
+            NoticePreviouslyAccepted = request.Intent == InstallIntent.Upgrade && definition.Notice is { } notice && AcceptedNotice(notice)
         };
     }
 
@@ -217,8 +208,7 @@ public sealed partial class InstallerService
         if (definition.Notice is not null)
             throw new InvalidOperationException("Use the reviewed install flow to show and accept the release terms.");
         if (request.DownloadPolicy is InstallDownloadPolicy.ApproveReviewed or InstallDownloadPolicy.OfflineUntilApprovedRoute ||
-            request.LocalAsset is not null || request.Intent != InstallIntent.Install ||
-            request.Network != InstallerNetworkChoice.Unchanged)
+            request.LocalAsset is not null || request.Intent != InstallIntent.Install)
             throw new ArgumentException("Review the installation before approving downloads or managed changes.", nameof(request));
         return InstallCoreAsync(request, null, interaction, progress, cancellationToken);
     }
@@ -281,7 +271,7 @@ public sealed partial class InstallerService
             bool reuse = request.Intent != InstallIntent.Reinstall && CanReuse(active, stamp, selection, cancellationToken);
             if (reuse && jobs.Length == 0)
             {
-                await ApplySetupIntegrationAsync(active!, request, interaction, cancellationToken).ConfigureAwait(false);
+                await RegisterAsync(request, interaction, cancellationToken).ConfigureAwait(false);
                 InstallState completed = store.ReadState() with { BackgroundSelection = [] };
                 store.WriteState(completed with { Session = PlanSetupSession(request, previousPending, active!.Components, unfinished: false,
                     mayPlay: previousPending?.LimitedPlayAccepted == true) });
@@ -448,8 +438,8 @@ public sealed partial class InstallerService
             if (definition.Managed is not null)
             {
                 store.EnsureManagedOwner();
-                events.Stage("Shortcuts and firewall rules", "Downloads and settings", 0, 3);
-                await RemoveSetupIntegrationAsync(interaction, events, cancellationToken).ConfigureAwait(false);
+                events.Stage("Shortcuts", "Downloads and settings", 0, 3);
+                RemoveSetupIntegration(events);
                 events.Stage("Downloads and settings", "Installed files", 1, 3);
                 events.Report("Removing setup downloads and settings");
                 store.RemoveSetupData(cancellationToken);
@@ -1011,10 +1001,8 @@ public sealed partial class InstallerService
 
     private InstallRequest NormalizeRequest(InstallRequest request)
     {
-        if (!Enum.IsDefined(request.DownloadPolicy) || !Enum.IsDefined(request.Mode) || !Enum.IsDefined(request.Intent) || !Enum.IsDefined(request.Network))
+        if (!Enum.IsDefined(request.DownloadPolicy) || !Enum.IsDefined(request.Mode) || !Enum.IsDefined(request.Intent))
             throw new ArgumentException("The installer download policy is invalid.", nameof(request));
-        if (request.Mode == SetupMode.Easy || !HasPrivateNetwork)
-            request = request with { Network = InstallerNetworkChoice.Unchanged };
         if (request.LocalAsset is { } imported)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(imported.AssetId);

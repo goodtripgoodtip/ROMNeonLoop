@@ -13,7 +13,6 @@ public sealed record InstallerDefinition(string Id, string Name, string Version,
     public IReadOnlyList<InstallerComponent> Components { get; init; } = [];
     public LaunchDefinition? Launch { get; init; }
     public IReadOnlyList<string> BlockingProcessNames { get; init; } = [];
-    public string? NetworkDisclosure { get; init; }
     public InstallerNotice? Notice { get; init; }
     public ManagedInstaller? Managed { get; init; }
     public IReadOnlyList<InstallerComponentGroup> ComponentGroups { get; init; } = [];
@@ -116,7 +115,6 @@ public sealed record InstallRequest(string? SourceGameDirectory = null, IReadOnl
     public SetupMode Mode { get; init; }
     public InstallIntent Intent { get; init; }
     public InstallerShortcuts? Shortcuts { get; init; }
-    public InstallerNetworkChoice Network { get; init; }
     public InstallerLocalAsset? LocalAsset { get; init; }
 }
 
@@ -130,7 +128,6 @@ public sealed record InstallerStatus(
     public bool CanRemove { get; init; }
     public bool SettingsPending { get; init; }
     public InstallerShortcuts? Shortcuts { get; init; }
-    public InstallerNetworkChoice Network { get; init; }
     public InstallRequest? PendingRequest { get; init; }
     public bool LimitedPlayAccepted { get; init; }
     public InstallerVersionRelation VersionRelation { get; init; }

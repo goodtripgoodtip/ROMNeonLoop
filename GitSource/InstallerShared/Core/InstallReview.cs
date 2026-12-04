@@ -50,11 +50,9 @@ public sealed class InstallReview
     public InstallIntent Intent => Request.Intent;
     public bool IsResume => ResumeIdentity is not null;
     public InstallerLocalAsset? LocalAsset => Request.LocalAsset;
-    public bool PreservesOutboundBlocks { get; internal init; }
     public bool NoticePreviouslyAccepted { get; internal init; }
     public IReadOnlyList<string> RetainedComponents { get; }
     public InstallDownloadPolicy DownloadPolicy => Request.DownloadPolicy;
-    public string? NetworkDisclosure => Definition.NetworkDisclosure;
     public InstallerNotice? Notice => Definition.Notice;
     public IReadOnlyList<string> Components => Request.Components ?? [];
 }

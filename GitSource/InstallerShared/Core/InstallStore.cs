@@ -19,8 +19,7 @@ internal sealed record PreparedPackage(string Version, string Fingerprint, Owned
     public bool Offline { get; init; }
 }
 internal sealed record PreparedComponent(string ProductId, string ComponentId, string Fingerprint, OwnedFile[] Files, string[] Directories);
-internal sealed record WindowsInstallState(InstallerRegistration? Registration, InstallerNetworkChoice Network,
-    InstallerFirewallRule[] Rules);
+internal sealed record WindowsInstallState(InstallerRegistration? Registration);
 
 internal sealed class InstallStore(string root, string productId, string? runtimeDirectory = null)
 {
