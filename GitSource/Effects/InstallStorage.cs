@@ -13,19 +13,12 @@ internal static class InstallStorage
 
         string Address(string relative) => Files.Under(effects, relative);
         string bin = Address("bin");
-        bool interrupted = session.HasUnfinishedCutscenes;
         string[] oldCopies = ManagedInstall.HasCentralRuntime(installation)
             ? ManagedInstall.DataFolders(installation).Where(path => !PathsEqual(path, runtime) && Directory.Exists(path)).ToArray() : [];
         return new[]
         {
             Group("Download archives", "Soundtrack ZIPs and copies of setup downloads. For new work, setup can download them again.",
-                !interrupted, [Path.Combine(bin, "SetupDownloads"), Path.Combine(bin, "SoundtrackDownloads"), Path.Combine(session.Tools, "Downloads")], token),
-            Group("Cutscene tools and package cache", "Private Python, FFmpeg, audio packages and other tools used to make cutscenes.",
-                !interrupted, new[] { "Uv", "RuntimePython", "FFmpeg", "BanditSource", "Environment-v2-cpu", "Environment-v2-cu128",
-                    "Environment-v2-cpu.installing", "Environment-v2-cu128.installing", "PackageCache", "Temp",
-                    "TorchCache", "ModelCache", "CudaCache" }.Select(name => Path.Combine(session.Tools, name)).ToArray(), token),
-            Group("Cutscene working files", "Separated audio and intermediate video. Finished cutscenes stay. Removing these can repeat work later.",
-                !interrupted, [Path.Combine(session.Cutscenes, "Dialogue"), Path.Combine(session.Cutscenes, "Pictures")], token),
+                !session.HasIncompleteSelection, [Path.Combine(bin, "SetupDownloads"), Path.Combine(bin, "SoundtrackDownloads")], token),
             Group("Previous split storage", "An older copy remains after NeonLoop moved to a different drive. Select to remove that copy.",
                 false, oldCopies, token)
         }.Where(group => group.Folders.Length != 0).ToArray();

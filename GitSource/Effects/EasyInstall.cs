@@ -11,16 +11,8 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
     private readonly string cache = Path.Combine(effects, "bin", "SetupDownloads");
     private readonly InstallReviewAsset[] approved = reviewed.Select(AsReview).ToArray();
     private readonly Dictionary<InstallDownloadPolicy, AssetStore> stores = [];
-    private InstallProgress transfer;
 
-    internal string Get(InstallAsset asset, CancellationToken token, InstallProgress observeTransfer = null)
-    {
-        transfer = observeTransfer;
-        try { return Resolve(asset, token); }
-        finally { transfer = null; }
-    }
-
-    private string Resolve(InstallAsset asset, CancellationToken token)
+    internal string Get(InstallAsset asset, CancellationToken token)
     {
         InstallerAsset item = Describe(asset);
         string cached = AssetStore.CachedPath(cache, item);
@@ -58,7 +50,6 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
     private void Report(string label, long done, long total)
     {
         progress(label, done, total);
-        transfer?.Invoke(label, done, total);
     }
 
     internal static bool Embedded(ZipArchive package, InstallAsset asset) =>
@@ -75,10 +66,7 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
 
     private static IEnumerable<string> PreviousLocations(string effects, InstallAsset asset)
     {
-        if (asset.key == null)
-            yield return Path.Combine(effects, "bin", "CutsceneTools", "Downloads", asset.filename);
-        else
-            yield return Path.Combine(effects, "bin", "SoundtrackDownloads", asset.filename);
+        yield return Path.Combine(effects, "bin", "SoundtrackDownloads", asset.filename);
     }
 
     private static bool Matches(string file, InstallerAsset asset, CancellationToken token)
@@ -101,9 +89,6 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
         string[] hosts = uri.Host switch
         {
             "github.com" => ["release-assets.githubusercontent.com", "objects.githubusercontent.com"],
-            "www.gyan.dev" => ["gyan.dev"],
-            "download.pytorch.org" => ["download-r2.pytorch.org"],
-            "download-r2.pytorch.org" => ["download.pytorch.org"],
             _ => []
         };
         return new InstallerAsset(asset.key ?? asset.filename, asset.filename, asset.bytes, asset.sha256)
@@ -125,7 +110,7 @@ internal sealed class SetupAssets(ZipArchive package, string effects, bool local
     }
 }
 
-internal sealed record EasyInstallRequest(string[] Libraries, string[] Movies, bool AllowLimited = false, bool Offline = false)
+internal sealed record EasyInstallRequest(string[] Libraries, bool AllowLimited = false, bool Offline = false)
 {
     internal static EasyInstallRequest Read(string effects)
     {
@@ -134,9 +119,8 @@ internal sealed record EasyInstallRequest(string[] Libraries, string[] Movies, b
             return null;
         Files.CheckNoLinks(path);
         var request = JsonSerializer.Deserialize<EasyInstallRequest>(File.ReadAllText(path));
-        if (request?.Libraries == null || request.Movies == null ||
-            request.Libraries.Any(key => !MusicPack.Libraries.Contains(key)) ||
-            request.Movies.Any(key => !request.Libraries.Contains(key)))
+        if (request?.Libraries == null ||
+            request.Libraries.Any(key => !MusicPack.Libraries.Contains(key)))
             throw new InvalidDataException("The saved NeonLoop setup selection is invalid.");
         return request;
     }

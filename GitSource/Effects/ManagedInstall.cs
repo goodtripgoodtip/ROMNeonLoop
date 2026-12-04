@@ -141,7 +141,7 @@ internal static class ManagedInstall
     internal static bool HasRuntimePayload(string effects) =>
         new[] { "bin/Runtime/dxgi.dll", "bin/Runtime/ROMEffects.addon64",
             "bin/MusicPack/ReplacementScore.dll", "bin/MusicPack/RomScoreDSP.dll",
-            "CutsceneSetup/GenerateCutscenes.py", "CutsceneSetup/ReleaseAssets.json", "CutsceneSetup/DownloadAssets.json" }
+            "bin/MusicPack/ReleaseAssets.json" }
         .All(relative => new FileInfo(Path.Combine(effects, relative)) is { Exists: true, Length: > 0 });
 
     internal static string RuntimeFolder(string folder)

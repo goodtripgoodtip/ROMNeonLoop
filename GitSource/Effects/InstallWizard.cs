@@ -10,7 +10,7 @@ using GameInstaller.WinForms;
 
 internal sealed class InstallWizard : Form
 {
-    private enum SetupStage { Location, Options, Review, Install, Tools, Separate, Render, Play }
+    private enum SetupStage { Location, Options, Review, Install, Play }
 
     private const string FindGame = "Looking for 2064: Read Only Memories in Steam…";
     private const string UseF10 = "Press F10 in the game to change the look, music, or gameplay.";
@@ -57,17 +57,11 @@ internal sealed class InstallWizard : Form
     private ZipArchive resumeArchive;
     private InstallSession session;
     private CancellationTokenSource operation;
-    private CancellationTokenSource cutsceneOperation;
-    private CutsceneTiming cutsceneTiming;
     private string timedAction;
     private Action saveCustom = () => { };
-    private string[] customMovies = [];
     private string[] customPacks;
     private bool custom;
     private bool localOnly;
-    private bool consent;
-    private bool easyHardware;
-    private bool? easyMovies;
     private string[] easyPacks;
     private bool verbose;
     private bool closeAfterOperation;
@@ -187,12 +181,6 @@ internal sealed class InstallWizard : Form
         timingTimer.Tick += (_, _) =>
         {
             RefreshTiming();
-            if (Game?.Process.HasExited == true && !launchingGame)
-                foreach (Button button in buttons.Controls.OfType<Button>().Where(button => (string)button.Tag == "background-play"))
-                {
-                    button.Text = button.AccessibleName;
-                    button.Enabled = true;
-                }
         };
         openLog.Click += (_, _) => CopyDetails();
         Resize += (_, _) => FitLabels();
@@ -318,9 +306,7 @@ internal sealed class InstallWizard : Form
         if (!string.Equals(installFolder, destination, StringComparison.OrdinalIgnoreCase))
         {
             easyPacks = null;
-            easyMovies = null;
             customPacks = null;
-            customMovies = [];
         }
         ReleasePackageLock();
         installFolder = destination;
@@ -347,7 +333,6 @@ internal sealed class InstallWizard : Form
             custom = true;
             localOnly = preview.Request?.Offline == true;
             customPacks = preview.InstalledLibraries.Union(preview.Request?.Libraries ?? []).ToArray();
-            customMovies = (preview.Request?.Movies ?? []).Union(preview.InstalledLibraries.Where(preview.MovieReady)).ToArray();
             Home(showSetup: true);
         }
         else
@@ -419,11 +404,8 @@ internal sealed class InstallWizard : Form
         installed.Package = reviewed.Package;
         installed.Request = reviewed.Request;
         installed.Network = reviewed.Network;
-        installed.Backend = reviewed.Backend;
         installed.Easy = reviewed.Easy;
         installed.LocalOnly = reviewed.LocalOnly;
-        installed.AllowHardwareCheck = reviewed.AllowHardwareCheck;
-        installed.Movies = reviewed.Movies;
         installed.ApprovedDownloads = reviewed.ApprovedDownloads;
         ManagedInstall.Register(destination);
         if (!ManagedInstall.IsProtectedLocation(destination))
@@ -459,8 +441,6 @@ internal sealed class InstallWizard : Form
         installed.Network = reviewed.Network;
         installed.Easy = reviewed.Easy;
         installed.LocalOnly = reviewed.LocalOnly;
-        installed.AllowHardwareCheck = reviewed.AllowHardwareCheck;
-        installed.Movies = reviewed.Movies;
         installed.ApprovedDownloads = reviewed.ApprovedDownloads;
         session = installed;
         try { ManagedInstall.Register(destination); }
@@ -706,7 +686,7 @@ internal sealed class InstallWizard : Form
         ShowLocation();
         if (managed)
             AddShortcuts(Link("Customize installation", () => { custom = true; Home(showSetup: true); }),
-                Link("Manage downloads and tools", async () => await ShowStorage(firstVisit: false)),
+                Link("Manage downloads", async () => await ShowStorage(firstVisit: false)),
                 Link("Remove NeonLoop", ConfirmRemoval));
         else
             AddShortcuts(Link("Customize installation", () => { custom = true; Home(showSetup: true); }));
@@ -719,7 +699,7 @@ internal sealed class InstallWizard : Form
     {
         if (operation != null)
             return;
-        Page("Manage downloads and tools", "Checking how much space setup used.", stage: SetupStage.Play);
+        Page("Manage downloads", "Checking how much space setup used.", stage: SetupStage.Play);
         CleanupGroup[] groups = [];
         Exception failure = null;
         try
@@ -737,18 +717,16 @@ internal sealed class InstallWizard : Form
                 Home(failure == null ? null : "Setup completed. You can check cleanup later in Setup options.");
             else
             {
-                Page("Manage downloads and tools", failure == null ? "There’s nothing to clean up." :
+                Page("Manage downloads", failure == null ? "There’s nothing to clean up." :
                     "Setup couldn’t read the storage locations. Open setup details to see what happened.", help: failure != null, stage: SetupStage.Play);
                 AddButton("Back", SetupOptions);
             }
             return;
         }
-        Page(firstVisit ? "Installation complete" : "Manage downloads and tools",
-            "Remove setup files to free space. Your installed soundtracks, finished cutscenes and game settings stay.", stage: SetupStage.Play);
+        Page(firstVisit ? "Installation complete" : "Manage downloads",
+            "Remove setup files to free space. Your installed soundtracks and game settings stay.", stage: SetupStage.Play);
         ShowLocation();
         var cleanup = TextGroup(content, "Files you can remove");
-        if (session.HasUnfinishedCutscenes)
-            InstallerText.Row(cleanup, "Unfinished cutscenes", "Setup keeps work in progress by default so you can finish later.");
         var checks = groups.Select(group => new InstallerCheckBox
         {
             Text = group.Title + " · " + InstallFiles.Size(group.Bytes),
@@ -833,7 +811,7 @@ internal sealed class InstallWizard : Form
         var steps = new (string Title, string Details)[]
         {
             ("Shortcuts and firewall rules", "Remove NeonLoop’s shortcuts and any firewall rules it added for its private game copy."),
-            ("Downloads and settings", "Remove the private game copy, cached music and cutscenes, helper packages, and NeonLoop settings. Your Steam game and saves stay."),
+            ("Downloads and settings", "Remove the private game copy, cached downloads, and NeonLoop settings. Your Steam game and saves stay."),
             ("Installed files", "Remove the files installed by NeonLoop and its Windows Apps entry. Other files in the install folder stay.")
         };
         void ShowStep(int index)
@@ -904,21 +882,7 @@ internal sealed class InstallWizard : Form
         }).ToArray() : [];
         foreach (var pack in packs)
             Add(soundtrackOptions, pack);
-        InstallerCheckBox[] scenes = cueNames.Select(key => new InstallerCheckBox
-        {
-            Text = MusicPack.Name(key), Checked = customMovies.Contains(key)
-        }).ToArray();
-        var cutscenes = TextGroup(panel, "Optional cutscene conversion");
-        AddCutsceneExplanation(cutscenes);
-        if (scenes.Length != 0)
-            foreach (InstallerCheckBox choice in scenes)
-                Add(cutscenes, choice);
-        else
-            Add(cutscenes, Link("Get music packs for remixed cutscenes", () => { saveCustom(); MusicOptions(); }));
-
         var offline = new InstallerCheckBox { Text = "Use downloads I already have", Checked = localOnly };
-        var gpu = new InstallerCheckBox { Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = consent };
-        Add(cutscenes, gpu);
         var setup = TextGroup(panel, "Setup preferences");
         Add(setup, offline);
         InstallerCheckBox desktop = null, programs = null;
@@ -928,18 +892,6 @@ internal sealed class InstallWizard : Form
             programs = new InstallerCheckBox { Text = "Add NeonLoop to the Start menu", Checked = startMenuShortcut };
             Add(setup, desktop);
             Add(setup, programs);
-        }
-        for (int i = 0; i < packs.Length; i++)
-        {
-            var pack = packs[i];
-            var scene = scenes[i];
-            scene.Enabled = pack.Checked;
-            pack.CheckedChanged += (_, _) =>
-            {
-                scene.Enabled = pack.Checked;
-                if (!pack.Checked)
-                    scene.Checked = false;
-            };
         }
         Add(setup, Link("Game network privacy", () => PrivacyOptions()));
         if (!pendingPayload)
@@ -951,13 +903,11 @@ internal sealed class InstallWizard : Form
         saveCustom = () =>
         {
             localOnly = offline.Checked;
-            consent = gpu.Checked;
             if (desktop != null)
             {
                 desktopShortcut = desktop.Checked;
                 startMenuShortcut = programs.Checked;
             }
-            customMovies = cueNames.Where((_, index) => scenes[index].Enabled && scenes[index].Checked).ToArray();
             if (pendingPayload)
                 customPacks = cueNames.Where((_, index) => packs[index].Checked).ToArray();
         };
@@ -1147,34 +1097,27 @@ internal sealed class InstallWizard : Form
         }
         session.Easy = !custom;
         session.LocalOnly = localOnly;
-        session.AllowHardwareCheck = custom ? consent : easyMovies == true && easyHardware;
         if (!custom)
         {
             bool offline = session.IsOfflinePackage || session.Request?.Offline == true;
-            session.Request = new EasyInstallRequest(easyPacks, easyMovies == true ? easyPacks : [],
-                Offline: offline);
+            session.Request = new EasyInstallRequest(easyPacks, Offline: offline);
         }
         else if (pendingPayload)
-            session.Request = new EasyInstallRequest(customPacks ?? [], customMovies,
-                Offline: session.IsOfflinePackage);
-        session.Movies = custom && !pendingPayload ? customMovies.Where(key =>
-            session.Pack.HasLibrary(key) || session.Request?.Libraries.Contains(key) == true).ToArray() : session.Request.Movies;
+            session.Request = new EasyInstallRequest(customPacks ?? [], Offline: session.IsOfflinePackage);
         return ReviewConfigured();
     }
 
     private Task ReviewConfigured()
     {
         List<InstallSession.ReviewSection> review;
-        try { review = session.Review(CancellationToken.None); }
+        try { review = session.Review(); }
         catch (Exception error) { Finish(error); return Task.CompletedTask; }
-        string summary = session.Movies.Length == 0
-            ? "Setup prepares NeonLoop and any selected soundtracks. This setup won’t convert cutscenes."
-            : "Setup prepares NeonLoop, your chosen soundtracks, and the cutscene remixes you selected.";
+        string summary = "Setup prepares NeonLoop and any selected soundtracks.";
         session.ApprovedDownloads = session.DownloadsNeeded(session.ReviewedAssets());
         long bytes = session.ApprovedDownloads.Where(asset => asset.key != null).Sum(asset => asset.bytes);
         string network = session.IsOfflinePackage || localOnly || session.Request?.Offline == true
             ? "Setup uses the files in the installer and any verified local files."
-            : bytes == 0 ? (session.NeedsMovieWork ? "" : "No downloads are expected.") :
+            : bytes == 0 ? "No downloads are expected." :
                 InstallFiles.Size(bytes) + " of soundtrack downloads.";
         ShowInstallReview(summary, network, review);
         return Task.CompletedTask;
@@ -1188,8 +1131,6 @@ internal sealed class InstallWizard : Form
         custom = true;
         session.Easy = false;
         session.LocalOnly = session.Request.Offline;
-        session.AllowHardwareCheck = false;
-        session.Movies = session.Request.Movies.Where(key => !session.MovieReady(key)).ToArray();
         _ = ReviewConfigured();
     }
 
@@ -1199,7 +1140,7 @@ internal sealed class InstallWizard : Form
         var plan = TextGroup(content, "In-place upgrade");
         InstallerText.Row(plan, "Install location", installFolder);
         InstallerText.Row(plan, "Version", $"{expectedVersion} → {SetupPackage.PackageVersion(setupArchive)}");
-        InstallerText.Row(plan, "What you keep", "Saves, settings, shortcuts, music packs and finished cutscenes.");
+        InstallerText.Row(plan, "What you keep", "Saves, settings, shortcuts and music packs.");
         if (session.InstalledLibraries.Length > 0)
             InstallerText.Row(plan, "Installed soundtracks", string.Join(", ", session.InstalledLibraries.Select(MusicPack.Name)));
         InstallerText.Row(plan, "Downloads", "The upgrade uses this installer. You can choose whether to resume unfinished setup afterward.");
@@ -1227,33 +1168,15 @@ internal sealed class InstallWizard : Form
     {
         Page("Easy Install", "Choose which soundtracks to add to your game.", stage: SetupStage.Options);
         easyPacks ??= session.Request?.Libraries ?? ["dark-synthwave"];
-        easyMovies ??= session.Request?.Movies.Any(key => !session.MovieReady(key)) == true;
         var selections = MusicPack.Libraries.Select(key =>
             new InstallerCheckBox { Text = SoundtrackChoice(key), Checked = easyPacks.Contains(key) }).ToArray();
         var soundtracks = TextGroup(content, "Soundtracks");
         AddSoundtrackExplanation(soundtracks);
         foreach (var item in selections)
             Add(soundtracks, item);
-        var movies = new InstallerCheckBox { Text = "Also convert cutscenes for the selected soundtracks", Checked = easyMovies == true };
-        var gpu = new InstallerCheckBox { Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = easyHardware };
-        var cutscenes = TextGroup(content, "Optional cutscene conversion");
-        AddCutsceneExplanation(cutscenes);
-        Add(cutscenes, movies);
-        Add(cutscenes, gpu);
-        void UpdateCutsceneChoices()
-        {
-            movies.Enabled = selections.Any(item => item.Checked);
-            gpu.Enabled = movies.Enabled && movies.Checked;
-        }
-        movies.CheckedChanged += (_, _) => UpdateCutsceneChoices();
-        foreach (var item in selections)
-            item.CheckedChanged += (_, _) => UpdateCutsceneChoices();
-        UpdateCutsceneChoices();
         void SaveSelection()
         {
             easyPacks = MusicPack.Libraries.Where((_, index) => selections[index].Checked).ToArray();
-            easyMovies = movies.Enabled && movies.Checked;
-            easyHardware = gpu.Enabled && gpu.Checked;
         }
         saveCustom = SaveSelection;
         if (session.Request?.Offline == true && session.Package == null)
@@ -1270,13 +1193,6 @@ internal sealed class InstallWizard : Form
     {
         InstallerText.Row(panel, "NeonLoop soundtracks", InstallSession.SoundtrackPurpose);
         InstallerText.Row(panel, "Original soundtrack", InstallSession.OriginalSoundtrack);
-    }
-
-    private static void AddCutsceneExplanation(TableLayoutPanel panel)
-    {
-        InstallerText.Row(panel, "What it changes", InstallSession.CutscenePurpose);
-        InstallerText.Row(panel, "Processing time", InstallSession.ProcessingChoices);
-        InstallerText.Row(panel, "Play while converting", "You can play with your soundtrack while setup converts the cutscenes.");
     }
 
     private static string SoundtrackChoice(string key) => key switch
@@ -1435,36 +1351,6 @@ internal sealed class InstallWizard : Form
             if (!session.Easy && !resumeSavedSetup)
                 InstallerText.Row(files, "Network privacy", session.Network == "block" ? NetworkPrivacy.BlockSummary :
                     "Normal network access. Setup removes any NeonLoop block rules for this game copy.");
-            if (session.NeedsMovieWork)
-            {
-                var cutscenes = TextGroup(content, "Optional cutscene conversion");
-                InstallerText.Row(cutscenes, "What it changes", "Remixes the music in cutscenes for your selected soundtracks.");
-                bool local = session.IsOfflinePackage || localOnly || session.Request?.Offline == true;
-                var tools = session.DownloadsNeeded(session.ToolsFor(InstallHardware.Cpu));
-                long toolBytes = tools.Sum(asset => asset.bytes);
-                if (!local && toolBytes > 0)
-                    InstallerText.Row(cutscenes, "Tool downloads", "Up to " + InstallFiles.Size(toolBytes) + "." +
-                        (session.AllowHardwareCheck ? " Setup asks separately before downloading the NVIDIA runtime." : ""));
-                InstallerText.Row(cutscenes, "Processing time", resumeSavedSetup
-                    ? InstallSession.ProcessingChoices : session.ProcessorSummary);
-                if (resumeSavedSetup)
-                {
-                    var gpu = new InstallerCheckBox
-                    {
-                        Text = "Check my NVIDIA GPU for CUDA acceleration", Checked = session.AllowHardwareCheck
-                    };
-                    gpu.CheckedChanged += (_, _) => session.AllowHardwareCheck = gpu.Checked;
-                    Add(cutscenes, gpu);
-                }
-                else
-                    Add(cutscenes, Link("Skip cutscene conversion", () =>
-                {
-                    string[] pending = session.Movies.Where(key => !session.MovieReady(key)).ToArray();
-                    easyMovies = false;
-                    customMovies = customMovies.Except(pending).ToArray();
-                    _ = ReviewAsync(selectionConfirmed: true);
-                }));
-            }
             TableLayoutPanel detailsGroup = InstallerText.Group("Setup details");
             detailsGroup.Visible = showDetails;
             if (pendingPayload)
@@ -1476,8 +1362,6 @@ internal sealed class InstallWizard : Form
             }
             if (session.Easy)
                 InstallerText.Row(detailsGroup, "Firewall", "Easy Install skips the firewall check.");
-            if (session.NeedsMovieWork)
-                InstallerText.Row(detailsGroup, "Conversion tools", "Python and uv set up the tools. PyTorch and the Bandit model separate audio. FFmpeg renders the remixed clips.");
             Add(detailsGroup, Link("View full setup plan", () => ShowSetupPlan(review, RenderReview)));
             LinkLabel toggleDetails = null;
             toggleDetails = Link(showDetails ? "Hide setup details" : "Show setup details", () =>
@@ -1528,34 +1412,11 @@ internal sealed class InstallWizard : Form
             var group = InstallerText.Group(section.Title);
             foreach (var (label, value) in section.Rows)
                 InstallerText.Row(group, label, value);
-            if (section.Downloads.Count > 0)
-                Add(group, Link("View individual download files", () => ShowPlannedDownloads(section.Downloads,
-                    () => ShowSetupPlan(sections, back))));
             Add(content, group);
         }
         content.ResumeLayout();
         AddButton("Back to review", back);
         QueuePageFit();
-    }
-
-    private void ShowPlannedDownloads(List<InstallSession.ReviewSection> downloads, Action back)
-    {
-        Page("Planned downloads", "Choose a file to see its size, source and checksum.", stage: SetupStage.Review);
-        var files = InstallerText.Group("Cutscene tools and models");
-        foreach (var download in downloads)
-            Add(files, Link(download.Title, () => ShowPlannedDownload(download, () => ShowPlannedDownloads(downloads, back))));
-        Add(content, files);
-        AddButton("Back to setup plan", back);
-    }
-
-    private void ShowPlannedDownload(InstallSession.ReviewSection download, Action back)
-    {
-        Page("Download details", "", stage: SetupStage.Review);
-        var file = InstallerText.Group(download.Title);
-        foreach (var (label, value) in download.Rows)
-            InstallerText.Row(file, label, value);
-        Add(content, file);
-        AddButton("Back to downloads", back);
     }
 
     private void ShowReviewText(string heading, string text, Action back)
@@ -1583,10 +1444,7 @@ internal sealed class InstallWizard : Form
     {
         CancellationToken token = StartOperation();
         bool updateOnly = quickUpgrade;
-        cutsceneOperation = !updateOnly && session.NeedsMovieWork ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
-        cutsceneTiming = cutsceneOperation != null ? new CutsceneTiming() : null;
-        CancellationToken cutsceneToken = cutsceneOperation?.Token ?? token;
-        ShowInstalling(SetupStage.Install);
+        ShowInstalling();
         Exception failure = null;
         try
         {
@@ -1617,7 +1475,7 @@ internal sealed class InstallWizard : Form
                 try
                 {
                     RecordTerms();
-                    session.Run(Step, Report, AskAsset, AskApproval, TrackCutscenes, token, cutsceneToken,
+                    session.Run(Step, Report, AskAsset, token,
                         preserveNetwork: resumeSavedSetup);
                 }
                 finally { journal = null; }
@@ -1626,11 +1484,6 @@ internal sealed class InstallWizard : Form
         catch (Exception error) { failure = error; }
         finally
         {
-            if (cutsceneOperation?.IsCancellationRequested == true && !token.IsCancellationRequested)
-                easyMovies = false;
-            cutsceneOperation?.Dispose();
-            cutsceneOperation = null;
-            cutsceneTiming = null;
             EndOperation();
         }
         if (IsDisposed)
@@ -1648,20 +1501,16 @@ internal sealed class InstallWizard : Form
         }
     }
 
-    private void ShowInstalling(SetupStage stage)
+    private void ShowInstalling()
     {
         if (quickUpgrade)
         {
-            Page("Upgrading NeonLoop", "Keeping your settings, saves, shortcuts, and installed content.", stage: stage);
+            Page("Upgrading NeonLoop", "Keeping your settings, saves, shortcuts, and installed content.", stage: SetupStage.Install);
             ShowProgress("Preparing upgrade…");
             return;
         }
-        string summary = cutsceneOperation == null ? "Preparing the game and selected soundtracks." :
-            "You can play while cutscenes convert, or skip unfinished clips and keep your installed music.";
-        Page("Installing NeonLoop", summary, stage: stage);
+        Page("Installing NeonLoop", "Preparing the game and selected soundtracks.", stage: SetupStage.Install);
         ShowProgress("Preparing installation…");
-        if (stage == SetupStage.Tools)
-            AddBackgroundPlay();
     }
 
     private void RecordTerms()
@@ -1717,47 +1566,6 @@ internal sealed class InstallWizard : Form
 
     private bool GameRunning => Game != null && !Game.Process.HasExited;
 
-    private async void PlayWhileConverting(Button button)
-    {
-        if (launchingGame || GameRunning || !session.CanPlayDuringConversion)
-            return;
-        launchingGame = true;
-        try
-        {
-            if (!ReviewGameplayBeforePlay())
-                return;
-            if (!button.IsDisposed)
-            {
-                button.Enabled = false;
-                button.Text = "Opening game…";
-            }
-            Game?.Dispose();
-            Game = null;
-            Game = await Task.Run(() => EffectsLauncher.StartGame(session, (message, _, _) =>
-                Invoke((Action)(() => WriteActivity(InstallerLog.Clean(message)))), CancellationToken.None, whileConverting: true));
-            if (!button.IsDisposed)
-                button.Text = "Game is open";
-            if (operation == null && !IsDisposed)
-                Home();
-        }
-        catch (Exception error)
-        {
-            Game = null;
-            if (!IsDisposed)
-            {
-                LogError(error);
-                Wrap(content, TextLabel(PlayerMessage(error, "The game couldn’t start. Setup can continue.")));
-                QueuePageFit();
-            }
-        }
-        finally { launchingGame = false; }
-        if (Game == null && !button.IsDisposed)
-        {
-            button.Text = button.AccessibleName;
-            button.Enabled = true;
-        }
-    }
-
     private void Finish(Exception failure)
     {
         if (failure != null)
@@ -1775,8 +1583,7 @@ internal sealed class InstallWizard : Form
             if (session.Ready && session.HasIncompleteSelection)
             {
                 string[] missing = session.Request.Libraries.Where(key => !session.Pack.HasLibrary(key))
-                    .Select(key => MusicPack.Name(key) + " soundtrack").Concat(session.Request.Movies
-                        .Where(key => !session.MovieReady(key)).Select(key => MusicPack.Name(key) + " cutscenes")).ToArray();
+                    .Select(key => MusicPack.Name(key) + " soundtrack").ToArray();
                 InstallerText.Row(TextGroup(content, "Remaining setup"), "Still needed", string.Join(", ", missing));
                 AddButton("Play with completed features", () =>
                 {
@@ -1788,8 +1595,6 @@ internal sealed class InstallWizard : Form
             }
             else if (session.CanPlay)
                 AddButton("Play Now", async () => await PlayAsync());
-            if (session.NeedsMovieWork)
-                AddButton("Change cutscene choices", () => { if (custom) Home(showSetup: true); else EasySelection(); });
         }
         CancelButton = AddButton("Close", Close);
     }
@@ -1808,7 +1613,6 @@ internal sealed class InstallWizard : Form
         diagnostics.Visible = true;
         ShowDetails(false);
         AddButton("Stop setup", CancelWork);
-        AddSkipCutscenes();
         RefreshTiming();
     }
 
@@ -1848,39 +1652,6 @@ internal sealed class InstallWizard : Form
         _ = operation.CancelAsync();
     }
 
-    private void AddSkipCutscenes()
-    {
-        if (cutsceneOperation == null || cutsceneOperation.IsCancellationRequested || buttons.Controls.Cast<Control>()
-            .Any(button => button.Text == "Skip cutscene conversion"))
-            return;
-        var stop = AddButton("Skip cutscene conversion", SkipCutscenes);
-        stop.AccessibleDescription = "Stop optional conversion and keep the game, soundtrack packs, and completed clips.";
-    }
-
-    private void SkipCutscenes()
-    {
-        if (cutsceneOperation == null || cutsceneOperation.IsCancellationRequested)
-            return;
-        foreach (Control button in buttons.Controls)
-            if (button.Text == "Skip cutscene conversion")
-                button.Enabled = false;
-        action.Text = "Stopping cutscene conversion. Setup will keep completed work.";
-        _ = cutsceneOperation.CancelAsync();
-        RefreshTiming();
-    }
-
-    private void AddBackgroundPlay(string label = "Play while converting")
-    {
-        if (cutsceneOperation == null || session?.CanPlayDuringConversion != true ||
-            buttons.Controls.Cast<Control>().Any(button => (string)button.Tag == "background-play"))
-            return;
-        Button play = null;
-        play = AddButton(GameRunning ? "Game is open" : label, () => PlayWhileConverting(play));
-        play.Tag = "background-play";
-        play.AccessibleName = label;
-        play.Enabled = !GameRunning && !launchingGame;
-    }
-
     private void Step(string name, string upcoming, int done, int count)
     {
         Report(name, 0, 0);
@@ -1893,30 +1664,8 @@ internal sealed class InstallWizard : Form
             action.Text = name;
             next.Text = $"{done} of {count} steps complete · Next: {upcoming}";
             total.Visible = next.Visible = true;
-            if (name == "Choose cutscene processing" || name.EndsWith(" cutscenes", StringComparison.Ordinal))
-            {
-                ShowStage(SetupStage.Tools, wizardPage);
-                AddBackgroundPlay();
-            }
             RefreshTiming();
             QueuePageFit();
-        }));
-    }
-
-    private void TrackCutscenes(CutsceneUpdate update)
-    {
-        Invoke((Action)(() =>
-        {
-            cutsceneTiming?.Observe(update);
-            SetupStage phase = update.Stage switch
-            {
-                "separate" => SetupStage.Separate,
-                "render" => SetupStage.Render,
-                _ => SetupStage.Tools
-            };
-            if (currentStage != phase)
-                ShowStage(phase, wizardPage);
-            RefreshTiming();
         }));
     }
 
@@ -1949,7 +1698,7 @@ internal sealed class InstallWizard : Form
             current.Style = count == 0 ? ProgressBarStyle.Marquee : ProgressBarStyle.Blocks;
             if (count > 0)
                 current.Value = Math.Clamp((int)(100.0 * done / count), 0, 100);
-            action.Text = (BriefProgress(clean) ?? cutsceneTiming?.Label ?? activeStep ?? "Getting things ready…")
+            action.Text = (BriefProgress(clean) ?? activeStep ?? "Getting things ready…")
                 + (count > 0 ? $" · {current.Value}%" : "");
             RefreshTiming();
         }));
@@ -1962,22 +1711,24 @@ internal sealed class InstallWizard : Form
         var duration = operationTime.Elapsed;
         string elapsed = duration.TotalHours >= 1 ? $"{(int)duration.TotalHours} hr {duration.Minutes} min" :
             $"{duration.Minutes} min {duration.Seconds:D2} sec";
-        bool skipped = cutsceneOperation?.IsCancellationRequested == true && !operation.IsCancellationRequested;
-        bool processing = !skipped && cutsceneTiming?.Label != null;
-        string estimate = timedAction != null && !processing
-            ? "Current action · " + CutsceneTiming.Format(actionTiming.EstimateRemaining()?.TotalSeconds) : "";
+        string estimate = timedAction != null
+            ? "Current action · " + FormatRemaining(actionTiming.EstimateRemaining()) : "";
         var lines = new List<string> { "Elapsed · " + elapsed };
         if (estimate.Length != 0)
             lines.Add(estimate);
-        if (skipped)
-            lines.Add("Skipping unfinished cutscene conversion. Setup will keep completed work.");
-        else if (cutsceneTiming?.HasPlan == true)
-            lines.Add(cutsceneTiming.Status());
-        else if (currentStage is SetupStage.Install or SetupStage.Tools or SetupStage.Separate or SetupStage.Render)
+        if (currentStage == SetupStage.Install)
             lines.Add("Total remaining · " + (activeStep == "Installation complete" ? "done" : "estimating…"));
         string text = string.Join(Environment.NewLine, lines);
         if (timingText.Text != text)
             timingText.Text = text;
+    }
+
+    private static string FormatRemaining(TimeSpan? remaining)
+    {
+        if (remaining is not { } time)
+            return "estimating...";
+        return time.TotalHours >= 1 ? $"{(int)time.TotalHours} hr {time.Minutes} min remaining" :
+            $"{time.Minutes} min {time.Seconds:D2} sec remaining";
     }
 
     private static string BriefProgress(string text)
@@ -1991,8 +1742,7 @@ internal sealed class InstallWizard : Form
         if (text.StartsWith("Downloading ", StringComparison.Ordinal) ||
             text.StartsWith("Retrying download ", StringComparison.Ordinal) ||
             text.StartsWith("Reading local ", StringComparison.Ordinal) ||
-            text.StartsWith("Reading ", StringComparison.Ordinal) && text.EndsWith(" from the installer", StringComparison.Ordinal) ||
-            text.StartsWith("NVIDIA couldn’t finish.", StringComparison.Ordinal))
+            text.StartsWith("Reading ", StringComparison.Ordinal) && text.EndsWith(" from the installer", StringComparison.Ordinal))
             return text;
         if (text.StartsWith("Checking the music pack", StringComparison.Ordinal) || text.StartsWith("Extracting ", StringComparison.Ordinal))
             return "Adding your music pack…";
@@ -2005,38 +1755,19 @@ internal sealed class InstallWizard : Form
         Invoke((Action)(() =>
         {
             show(value => answer.TrySetResult(value));
-            if (cutsceneOperation?.Token == token)
-            {
-                AddSkipCutscenes();
-                AddBackgroundPlay("Play Now");
-            }
         }));
         try { return answer.Task.WaitAsync(token).GetAwaiter().GetResult(); }
-        finally { Invoke((Action)(() => ShowInstalling(cutsceneOperation?.Token == token ? SetupStage.Tools : SetupStage.Install))); }
+        finally { Invoke((Action)(() => ShowInstalling())); }
     }
 
     private DownloadDecision AskAsset(DownloadQuestion question, CancellationToken token) =>
-        AskDuringSetup<DownloadDecision>(complete => ShowDownloadPrompt(question, question.SuggestedDirectory ?? session.LocalFiles.LastFolder, complete,
-            cutsceneOperation?.Token == token), token);
+        AskDuringSetup<DownloadDecision>(complete => ShowDownloadPrompt(question, question.SuggestedDirectory ?? session.LocalFiles.LastFolder, complete), token);
 
-    private bool AskApproval(string heading, (string Label, string Value)[] rows, CancellationToken token) =>
-        AskDuringSetup<bool>(complete =>
-        {
-            bool cpu = heading == InstallSession.CpuDecision;
-            Page(heading, "", stage: SetupStage.Tools);
-            var processing = TextGroup(content, "Cutscene processing");
-            foreach (var (label, value) in rows)
-                InstallerText.Row(processing, label, value);
-            if (!cpu)
-                AddButton("Consider CPU instead", () => complete(false));
-            Primary(cpu ? "Convert with CPU" : "Use NVIDIA", () => complete(true));
-        }, token);
-
-    private void ShowDownloadPrompt(DownloadQuestion question, string folder, Action<DownloadDecision> complete, bool cutscenes)
+    private void ShowDownloadPrompt(DownloadQuestion question, string folder, Action<DownloadDecision> complete)
     {
         Page(question.IsRetry && question.CanDownload ? "Download paused" : "Setup file needed",
             session.DownloadPurpose(question.Asset.FileName),
-            stage: cutscenes ? SetupStage.Tools : SetupStage.Install);
+            stage: SetupStage.Install);
         var prompt = new DownloadPrompt(question, folder, complete);
         Add(content, prompt);
         prompt.SizeChanged += (_, _) => QueuePageFit();

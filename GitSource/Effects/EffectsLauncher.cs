@@ -196,10 +196,9 @@ internal static class EffectsLauncher
         Effects = effects;
     }
 
-    internal static RunningGame StartGame(InstallSession session, InstallProgress progress, CancellationToken token,
-        bool whileConverting = false)
+    internal static RunningGame StartGame(InstallSession session, InstallProgress progress, CancellationToken token)
     {
-        if (!(whileConverting ? session.CanPlayDuringConversion : session.CanPlay))
+        if (!session.CanPlay)
             throw new InvalidOperationException("Finish the private game and network setup first.");
         CheckNoGame();
         token.ThrowIfCancellationRequested();
@@ -225,7 +224,6 @@ internal static class EffectsLauncher
         foreach (InstallAsset asset in session.MusicAssets)
             if (InstallAssets.IsMusicDownload(asset))
                 start.EnvironmentVariables["ROM_MUSIC_DOWNLOAD_" + asset.key] = asset.url;
-        start.EnvironmentVariables["ROM_CUTSCENES"] = session.Cutscenes;
         start.EnvironmentVariables["ROM_GAMEPLAY_SETTINGS"] = GameplayInstallSettings.PathFor(session.Effects);
         start.EnvironmentVariables["ROM_GAMEPLAY_WINDOW"] = Path.Combine(Effects, "GameplayWindow.txt");
         start.EnvironmentVariables["ROM_GAMEPLAY_HISTORY"] = Path.Combine(gameFolder, ".neonloop-dialogue-" + Guid.NewGuid().ToString("N"));

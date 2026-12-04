@@ -13,7 +13,6 @@ internal sealed class InstallAsset
     public string filename { get; set; }
     public string url { get; set; }
     public string sha256 { get; set; }
-    public string group { get; set; }
     public long bytes { get; set; }
     public long expandedBytes { get; set; }
 

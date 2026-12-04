@@ -542,7 +542,7 @@ void Overlay::RenderMusic()
                 ShellExecuteA(gameWindow.load(), "open", url, nullptr, nullptr, SW_SHOWNORMAL)) <= 32;
         ImGui::PopID();
     }
-    ImGui::TextWrapped("Import downloaded ZIPs under Get music packs in the NeonLoop launcher. Changes apply to new music cues and cutscenes.");
+    ImGui::TextWrapped("Import downloaded ZIPs under Get music packs in the NeonLoop launcher. Changes apply to new music cues.");
     if (musicLinkFailed)
         ImGui::TextWrapped("Could not open the download. Use Get music packs in the NeonLoop launcher.");
     if (musicIndex == std::size(MusicLibraries) || musicChoice.empty())

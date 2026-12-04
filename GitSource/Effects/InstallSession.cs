@@ -7,41 +7,27 @@ using System.Threading;
 
 internal sealed class InstallSession
 {
-    private const long CutsceneReserve = 2L * 1024 * 1024 * 1024;
     private readonly List<FileInfo> gameFiles;
-    private readonly InstallAsset[] toolsManifest;
     private readonly List<string> results = new List<string>();
     private readonly long gameBytes;
-    private readonly string[] videoNames;
-    private readonly string[] sourceVideos;
     private readonly string destinationEffects;
-    private static readonly string[] VideoVariants = { "Videos", "DynamicVideos/effects", "DynamicVideos/pitch-high",
-        "DynamicVideos/pitch-low", "DynamicVideos/both-high", "DynamicVideos/both-low" };
-
     internal string Effects { get; private set; }
     internal SteamGame Steam { get; private set; }
     internal MusicPack Pack { get; private set; }
     internal string GameFolder { get; private set; }
-    internal string Cutscenes { get; private set; }
-    internal string Tools { get; private set; }
     internal string Network { get; set; }
-    internal string Backend { get; set; }
     internal bool Easy { get; set; }
     internal bool LocalOnly { get; set; }
-    internal bool AllowHardwareCheck { get; set; }
     internal LocalInstallerFiles LocalFiles { get; } = new LocalInstallerFiles();
     internal bool Ready { get; private set; }
-    internal string[] Movies { get; set; }
     internal EasyInstallRequest Request { get; set; }
     internal ZipArchive Package { get; set; }
     internal InstallAsset[] ApprovedDownloads { get; set; } = [];
     internal bool IsOfflinePackage => Package?.Entries.Any(entry => entry.FullName.StartsWith(SetupAssets.Prefix,
         StringComparison.Ordinal)) == true;
     internal bool HasIncompleteSelection => Request != null &&
-        (Request.Libraries.Any(key => !Pack.HasLibrary(key)) || Request.Movies.Any(key => !MovieReady(key)));
+        Request.Libraries.Any(key => !Pack.HasLibrary(key));
     internal bool CanPlay => Ready && (!HasIncompleteSelection || Request.AllowLimited);
-    internal bool CanPlayDuringConversion => Ready &&
-        (Request == null || Request.Libraries.All(Pack.HasLibrary));
     internal string Results { get { return string.Join(Environment.NewLine, results); } }
     internal InstallAsset[] MusicAssets { get; }
     internal string[] InstalledLibraries => MusicPack.Libraries.Where(Pack.HasLibrary).ToArray();
@@ -62,25 +48,13 @@ internal sealed class InstallSession
         Pack = preview == null ? new MusicPack(effects, Steam) :
             new MusicPack(effects, Steam, Lines("bin/MusicPack/Ready.txt"), Lines("bin/MusicPack/Cues.tsv"));
         GameFolder = Path.Combine(effects, "bin", "Game", Steam.BuildId);
-        Cutscenes = Path.Combine(effects, "bin", "Cutscenes", Steam.BuildId);
-        Tools = Path.Combine(effects, "bin", "CutsceneTools");
-        MusicAssets = InstallAsset.Parse(Read("CutsceneSetup/ReleaseAssets.json"));
+        MusicAssets = InstallAsset.Parse(Read("bin/MusicPack/ReleaseAssets.json"));
         if (MusicAssets.Select(asset => asset.key).Distinct().Count() != MusicAssets.Length ||
             MusicAssets.Select(asset => asset.filename).Distinct(StringComparer.OrdinalIgnoreCase).Count() != MusicAssets.Length ||
             MusicAssets.Any(asset => !MusicPack.Libraries.Contains(asset.key) || asset.expandedBytes <= 0 ||
                 !InstallAssets.IsMusicDownload(asset)))
             throw new InvalidDataException("The soundtrack release manifest does not match the supported libraries.");
-        toolsManifest = InstallAsset.Parse(Read("CutsceneSetup/DownloadAssets.json"));
-        var videoRows = Lines("CutsceneSetup/Videos.tsv").Skip(1)
-            .Select(line => line.Split('\t')).Where(fields => fields.Length > 1).ToArray();
-        sourceVideos = videoRows.Select(fields => fields[0]).ToArray();
-        videoNames = videoRows.Where(fields => fields[1] == "rescored").Select(fields => fields[0]).ToArray();
-        if (videoNames.Length == 0 || sourceVideos.Any(name => name != Path.GetFileName(name) ||
-            !name.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("The cutscene file list is missing or invalid.");
         Network = NetworkPrivacy.ReadChoice(effects) ?? "allow";
-        Backend = InstallHardware.Cpu;
-        Movies = [];
         Request = EasyInstallRequest.Read(effects);
         progress("Reading file sizes within the Steam game folder and checking free space on the destination drive.", 0, 0);
         gameFiles = InstallFiles.Tree(Steam.Installed, token).ToList();
@@ -93,11 +67,6 @@ internal sealed class InstallSession
             Pack.IsStaged(GameFolder);
     }
 
-    internal IEnumerable<InstallAsset> ToolsFor(string backend)
-    {
-        return toolsManifest.Where(asset => asset.group == "base" || asset.group == "wheel" || asset.group == backend);
-    }
-
     private bool CurrentCopy
     {
         get
@@ -108,59 +77,13 @@ internal sealed class InstallSession
         }
     }
 
-    internal bool MovieReady(string library)
-    {
-        string folder = Path.Combine(Cutscenes, library);
-        if (!File.Exists(Path.Combine(folder, ".ready")))
-            return false;
-        foreach (string video in videoNames)
-            foreach (string variant in VideoVariants)
-            {
-                var file = new FileInfo(Path.Combine(folder, variant, video));
-                if (!file.Exists || file.Length <= 1024)
-                    return false;
-            }
-        return true;
-    }
-
-    internal void RemoveMoviePartials(string library, string backend)
-    {
-        foreach (InstallAsset asset in ToolsFor(backend))
-            InstallFiles.RemovePartial(Path.Combine(Tools, "Downloads", asset.filename + ".part"));
-        string output = Path.Combine(Cutscenes, library);
-        InstallFiles.RemovePartial(Path.Combine(output, ".ready.part"));
-        foreach (string name in sourceVideos)
-        {
-            string stem = Path.GetFileNameWithoutExtension(name);
-            InstallFiles.RemovePartial(Path.Combine(Cutscenes, "Dialogue", stem + ".part"));
-            InstallFiles.RemovePartial(Path.Combine(Cutscenes, "Dialogue", stem + "-dialogue-effects.partial.flac"));
-            InstallFiles.RemovePartial(Path.Combine(Cutscenes, "Pictures", stem + ".partial.webm"));
-            foreach (string variant in VideoVariants)
-                InstallFiles.RemovePartial(Path.Combine(output, variant, stem + ".partial.webm"));
-        }
-    }
-
-    internal bool NeedsMovieWork
-    {
-        get
-        {
-            return Movies.Any(key => !MovieReady(key));
-        }
-    }
-
-    private bool conversionInterrupted;
-
-    internal bool HasUnfinishedCutscenes => conversionInterrupted ||
-        MusicPack.Libraries.Any(key => Directory.Exists(Path.Combine(Cutscenes, key)) && !MovieReady(key));
-
     internal sealed record ReviewSection(string Title)
     {
         internal List<(string Label, string Value)> Rows { get; } = [];
-        internal List<ReviewSection> Downloads { get; } = [];
         internal void Add(string label, string value) => Rows.Add((label, value));
     }
 
-    internal List<ReviewSection> Review(CancellationToken token)
+    internal List<ReviewSection> Review()
     {
         var game = new ReviewSection("Private game copy");
         game.Add("Steam source (read only)", Steam.Installed);
@@ -186,86 +109,30 @@ internal sealed class InstallSession
             music.Add(asset.label, Pack.HasLibrary(asset.key) ? "Already installed" : InstallFiles.Size(asset.bytes));
         if (music.Rows.Count == 0)
             music.Add("Packs", "No new soundtracks selected.");
-        var cutscenes = new ReviewSection("Optional cutscene conversion");
-        List<ReviewSection> sections = [game, privacy, music, cutscenes];
-        if (Movies.Length == 0)
-            cutscenes.Add("Cutscene audio", "Keep the original cutscene audio. Selected soundtrack packs still replace music during gameplay.");
-        else
-        {
-            foreach (string library in Movies)
-                cutscenes.Add(MusicPack.Name(library), MovieReady(library) ? "Already prepared" : "Selected for conversion");
-            if (NeedsMovieWork)
-            {
-                cutscenes.Add("Audio separation", "Python and uv set up local tools. PyTorch and the Bandit model separate dialogue and effects from the original music.");
-                cutscenes.Add("Rendering", "FFmpeg and NeonLoop render cutscene variants locally with the chosen soundtrack, pitch and audio effects.");
-                cutscenes.Add("Tool and model cache", Tools);
-                cutscenes.Add("Output location", Cutscenes);
-                cutscenes.Add("Processing time", ProcessorSummary);
-                cutscenes.Add("Disk space", "Keep at least 2 GiB free after tools are available. Actual output size varies.");
-                var requested = ToolsFor(InstallHardware.Cpu).ToArray();
-                cutscenes.Add("Planned downloads", InstallFiles.Size(requested.Sum(asset => asset.bytes)) + " before reuse or retries");
-                cutscenes.Add("Download cache", Path.Combine(Tools, "Downloads"));
-                foreach (InstallAsset asset in requested)
-                {
-                    token.ThrowIfCancellationRequested();
-                    string save = Path.Combine(Tools, "Downloads", asset.filename);
-                    var download = new ReviewSection(asset.label);
-                    download.Add("Download size", InstallFiles.Size(asset.bytes));
-                    download.Add("File name", asset.filename);
-                    download.Add("Source URL", asset.url);
-                    download.Add("SHA-256 checksum", asset.sha256);
-                    if (File.Exists(save))
-                        download.Add("Local copy", "Setup verifies the cached file before reuse.");
-                    cutscenes.Downloads.Add(download);
-                }
-            }
-        }
         var finish = new ReviewSection("During and after setup");
         finish.Add("Download approval", IsOfflinePackage || LocalOnly ? "Setup uses embedded and verified local files." :
-            Easy ? "Install approves the listed downloads. NVIDIA downloads require a separate choice." :
+            Easy ? "Install approves the listed soundtrack downloads." :
             "Setup asks for missing downloads in Custom mode.");
         finish.Add("Setup log", Path.Combine(destinationEffects, "Install.log"));
         finish.Add("Play Now", "At the end, choose Play Now to start Steam if needed and open the private game, or close the installer.");
-        sections.Add(finish);
-        return sections;
+        return [game, privacy, music, finish];
     }
 
     internal InstallAsset[] ReviewedAssets() => MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true &&
-        !Pack.HasLibrary(asset.key)).Concat(NeedsMovieWork ? ToolsFor(InstallHardware.Cpu) : []).ToArray();
+        !Pack.HasLibrary(asset.key)).ToArray();
 
     internal InstallAsset[] DownloadsNeeded(IEnumerable<InstallAsset> assets) => assets.Where(asset =>
         !SetupAssets.Embedded(Package, asset) && !SetupAssets.HasCandidate(Effects, asset)).ToArray();
 
     internal const string SoundtrackPurpose = "Each pack adds music chosen for the mood of each scene. NeonLoop varies pitch as cues play and uses effects like reverb and echo to fit the space. At selected story moments it also changes when a cue comes in.";
     internal const string OriginalSoundtrack = "Leave the packs unchecked to keep the original game score and its usual playback. You can switch scores and turn pitch or effects off separately in F10 → Music.";
-    internal const string CutscenePurpose = "With a pack alone, the new score plays during gameplay. Optional conversion also mixes the chosen score into cutscenes, preserving the original dialogue and sound effects. Your pitch and effects choices apply to the converted clips.";
-    internal const string ProcessingChoices = "A compatible NVIDIA GPU can separate audio much faster using CUDA. Without CUDA, setup can use the CPU, which may take several hours. Both paths render the finished clips separately.";
-    internal const string CpuDecision = "Use CPU processing instead?";
-    internal delegate bool ApproveProcessing(string heading, (string Label, string Value)[] rows, CancellationToken token);
-    internal string ProcessorSummary => AllowHardwareCheck
-        ? "Setup checks for a compatible NVIDIA GPU and asks before downloading CUDA tools. CUDA can speed up audio separation. If CUDA is unavailable, declined, or fails, setup asks whether to use the slower CPU path."
-        : "The NVIDIA check is off. If you approve conversion, your CPU will separate the audio. This can take several hours, especially for multiple soundtracks.";
-
-    internal string DownloadPurpose(string filename)
-    {
-        if (MusicAssets.FirstOrDefault(asset => asset.filename == filename) is { } soundtrack)
-            return soundtrack.label + " adds a selectable soundtrack for gameplay.";
-        var tool = toolsManifest.FirstOrDefault(asset => asset.filename == filename);
-        return tool?.label switch
-        {
-            "Bandit cutscene model" => "The Bandit model separates dialogue and sound effects from the original cutscene music on this PC.",
-            "FFmpeg video tools" => "FFmpeg reads the Steam cutscene videos and writes the replacement clips.",
-            "uv setup tool" or "Python 3.12.13" => tool.label + " sets up the private environment for cutscene conversion.",
-            "PyTorch (CPU)" => "This PyTorch package runs the cutscene audio separator on the CPU.",
-            "PyTorch (NVIDIA GPU)" => "This PyTorch package runs the cutscene audio separator on a compatible NVIDIA GPU.",
-            _ => tool == null ? "" : tool.label + " supports the local cutscene audio tools."
-        };
-    }
+    internal string DownloadPurpose(string filename) =>
+        MusicAssets.FirstOrDefault(asset => asset.filename == filename) is { } soundtrack
+            ? soundtrack.label + " adds a selectable soundtrack for gameplay." : "";
 
     internal void Run(Action<string, string, int, int> step, InstallProgress progress,
         Func<GameInstaller.DownloadQuestion, CancellationToken, GameInstaller.DownloadDecision> ask,
-        ApproveProcessing approve, Action<CutsceneUpdate> timing,
-        CancellationToken token, CancellationToken cutsceneToken, bool preserveNetwork = false)
+        CancellationToken token, bool preserveNetwork = false)
     {
         results.Clear();
         EffectsLauncher.CheckNoGame();
@@ -306,124 +173,22 @@ internal sealed class InstallSession
         }
         if (Request != null)
             stages.Add(new("Activating your soundtrack…", () => SelectSoundtrack(preserve: true)));
-        bool cutscenesSkipped = false;
-        bool cpuApproved = false;
-        SetupAssets movieAssets = null;
-        SetupAssets gpuAssets = null;
-        var selectedMovies = Movies.Where(key => !MovieReady(key)).ToArray();
-        bool ApproveCpu()
-        {
-            if (cpuApproved)
-                return true;
-            long bytes = DownloadsNeeded(ToolsFor(InstallHardware.Cpu)).Sum(asset => asset.bytes);
-            List<(string, string)> rows =
-            [
-                ("Why CPU", "CUDA acceleration is off, unavailable, or could not finish."),
-                ("Processing time", "Your CPU separates cutscene audio. This can take several hours and may slow the game."),
-                ("Play or skip", "You can play while setup works or skip conversion. Your chosen soundtrack works during gameplay, and unfinished cutscenes keep their original audio.")
-            ];
-            if (bytes > 0 && !LocalOnly && !offline)
-                rows.Add(("Tool downloads", "Setup may still need up to " + InstallFiles.Size(bytes) + " for the CPU tools."));
-            cpuApproved = approve(CpuDecision, rows.ToArray(), cutsceneToken);
-            if (cpuApproved)
-                InstallFiles.EnsureSpace(Effects, MovieSpace(InstallHardware.Cpu), "prepare CPU cutscenes");
-            return cpuApproved;
-        }
-        if (selectedMovies.Length > 0)
-            stages.Add(new("Choose cutscene processing", () =>
-            {
-                if (cutsceneToken.IsCancellationRequested)
-                    return;
-                try
-                {
-                    Backend = ChooseMovieBackend(approve, approved, progress, cutsceneToken);
-                    cutscenesSkipped = Backend == InstallHardware.Cpu && !ApproveCpu();
-                    if (cutscenesSkipped)
-                        return;
-                    movieAssets = new SetupAssets(Package, Effects, LocalOnly || offline, !Easy, approved,
-                        question => ask(question, cutsceneToken), progress);
-                    gpuAssets = offline && Backend == InstallHardware.Gpu
-                        ? new SetupAssets(Package, Effects, false, false, approved, question => ask(question, cutsceneToken), progress) : movieAssets;
-                }
-                catch (OperationCanceledException) when (cutsceneToken.IsCancellationRequested && !token.IsCancellationRequested)
-                {
-                    cutscenesSkipped = true;
-                }
-            }));
-        foreach (string library in Movies)
-        {
-            string key = library;
-            stages.Add(new KeyValuePair<string, Action>(MusicPack.Name(key) + " cutscenes",
-                () =>
-                {
-                    if (cutscenesSkipped || cutsceneToken.IsCancellationRequested)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        cutscenesSkipped = true;
-                        return;
-                    }
-                    try { cutscenesSkipped = !PrepareMovies(key, movieAssets, gpuAssets, progress, timing, ApproveCpu, cutsceneToken); }
-                    catch (OperationCanceledException) when (cutsceneToken.IsCancellationRequested && !token.IsCancellationRequested)
-                    {
-                        cutscenesSkipped = true;
-                    }
-                }));
-        }
         for (int i = 0; i < stages.Count; ++i)
         {
             token.ThrowIfCancellationRequested();
             step(stages[i].Key, i + 1 < stages.Count ? stages[i + 1].Key : "Review the result", i, stages.Count);
             stages[i].Value();
         }
-        if (cutscenesSkipped)
-        {
-            conversionInterrupted = true;
-            if (Request != null)
-            {
-                Request = Request with { Movies = Request.Movies.Where(key => !Movies.Contains(key) || MovieReady(key)).ToArray() };
-                Request.Save(Effects);
-            }
-            ResultsLine("Skipped unfinished cutscene conversion. Installed soundtracks and completed cutscenes are kept.", progress);
-        }
         foreach (string key in MusicPack.Libraries)
             if (Pack.HasLibrary(key))
                 ResultsLine("Available soundtrack: " + MusicPack.Name(key), progress);
         if (Easy && HasIncompleteSelection)
-            throw new IOException("Some selected soundtracks or cutscenes still need setup.");
+            throw new IOException("Some selected soundtracks still need setup.");
         step("Installation complete", "Review setup storage", stages.Count, stages.Count);
     }
 
     private long RequiredAssetSpace(IEnumerable<InstallAsset> assets) => assets.Sum(asset =>
         asset.expandedBytes + (SetupAssets.HasCandidate(Effects, asset) ? 0 : asset.bytes));
-
-    private long MovieSpace(string backend) => RequiredAssetSpace(ToolsFor(backend)) + CutsceneReserve * (1 + Movies.Length);
-
-    private string ChooseMovieBackend(ApproveProcessing approve,
-        List<InstallAsset> approved, InstallProgress progress, CancellationToken token)
-    {
-        string backend = InstallHardware.Choose(AllowHardwareCheck, progress, token);
-        if (backend != InstallHardware.Gpu)
-            return InstallHardware.Cpu;
-        var gpu = ToolsFor(backend).Where(asset => asset.group == backend).ToArray();
-        if (InstallFiles.Free(Effects) < MovieSpace(backend) + gpu.Sum(asset => asset.bytes))
-        {
-            progress("There isn’t enough room for the NVIDIA tools. Setup can offer CPU conversion.", 0, 0);
-            return InstallHardware.Cpu;
-        }
-        InstallAsset[] needed = DownloadsNeeded(gpu);
-        long download = needed.Sum(asset => asset.bytes);
-        string prompt = download == 0 ? "Setup can reuse the local NVIDIA CUDA tools." :
-            $"Download {InstallFiles.Size(download)} for the NVIDIA CUDA edition of PyTorch.";
-        if (!approve("Use NVIDIA CUDA acceleration?",
-            [
-                ("CUDA tools", prompt),
-                ("Processing time", "CUDA can separate audio much faster on your GPU. Rendering the finished clips is a separate stage."),
-                ("Other choices", "You can also use the CPU or skip conversion.")
-            ], token))
-            return InstallHardware.Cpu;
-        approved.AddRange(needed);
-        return backend;
-    }
 
     internal void SelectSoundtrack(bool preserve)
     {
@@ -440,38 +205,6 @@ internal sealed class InstallSession
         InstallAsset asset = InstallAssets.Import(Pack, MusicAssets, path, progress, token);
         Pack = new MusicPack(Effects, Steam);
         progress("Installed " + asset.label + ". Choose it in F10 > Music when you play.", -1, -1);
-    }
-
-    private bool PrepareMovies(string library, SetupAssets assets, SetupAssets gpuAssets, InstallProgress progress,
-        Action<CutsceneUpdate> timing, Func<bool> approveCpu, CancellationToken token)
-    {
-        string name = MusicPack.Name(library);
-        if (!Pack.HasLibrary(library))
-        {
-            throw new IOException("Install " + name + " before preparing its cutscenes.");
-        }
-        if (MovieReady(library))
-        {
-            ResultsLine("Reused prepared " + name + " cutscenes.", progress);
-            return true;
-        }
-        if (Backend == InstallHardware.Gpu)
-        {
-            try { CutsceneSetup.Run(this, library, Backend, gpuAssets, progress, timing, token); }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                progress("NVIDIA couldn’t finish. Setup will ask before using the CPU. " + error.Message, 0, 0);
-                if (!approveCpu())
-                    return false;
-                Backend = InstallHardware.Cpu;
-            }
-        }
-        if (Backend == InstallHardware.Cpu && !MovieReady(library))
-            CutsceneSetup.Run(this, library, Backend, assets, progress, timing, token);
-        if (!MovieReady(library))
-            throw new IOException(name + " cutscenes could not be verified.");
-        ResultsLine("Prepared " + name + " cutscenes.", progress);
-        return true;
     }
 
     internal void UpgradeBase(InstallProgress progress, CancellationToken token)
