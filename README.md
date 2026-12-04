@@ -4,7 +4,7 @@
 
 **20 gameplay and startup options · 54 graphics filters · 3 optional soundtracks**
 
-**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.15/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
+**[Download NeonLoop Setup](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/NeonLoop-Setup.exe)** · [How to install](#start-playing) · [See many more features](FEATURES.md) · [Browse the graphics gallery](LOOKBOOK.md)
 
 Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own Steam copy. The download contains no original game files.
 
@@ -15,7 +15,7 @@ Free Windows fan mod for **2064: Read Only Memories**. You’ll need your own St
 ## Start playing
 
 1. Install **2064: Read Only Memories** through Steam and close the game.
-2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.15/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
+2. Open [**NeonLoop-Setup.exe**](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/NeonLoop-Setup.exe). Follow setup, choose **Play Now**, then review your gameplay options and choose **Save and Play**.
 3. In the game, press **F10** to open or close NeonLoop’s **Gameplay**, **Effects**, and **Music** menu.
 
 ## Gameplay and accessibility
@@ -39,7 +39,7 @@ Go from muted noir to bright neon in **F10 → Effects**. Try **Film Noir**, **C
 
 ## A soundtrack that follows the story
 
-Give a quiet conversation, a nightclub, and a chase different sounds with **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack follows the mood of the scene, with small changes in pitch and effects as you play. You can bring the music into cutscenes, turn those changes off individually, or keep the original soundtrack.
+Give a quiet conversation, a nightclub, and a chase different sounds with **Dark Synthwave**, **Cinematic Sci-Fi**, or **Noir Jazz**. Each pack follows the mood of the scene, with small changes in pitch and effects as you play. You can turn pitch and effects off individually or keep the original soundtrack.
 
 ![The F10 Music tab, with the original soundtrack, three optional packs, and separate controls for pitch and effects.](Screenshots/Showcase-Music.png)
 
@@ -50,9 +50,8 @@ Give a quiet conversation, a nightclub, and a chase different sounds with **Dark
 - **Update NeonLoop** by opening the latest setup, choosing your existing NeonLoop folder, and selecting **Upgrade in place**. Setup keeps your choices.
 - **Keep the original music** by clearing Dark Synthwave during Easy Install.
 - **Add a soundtrack later** through **Get music packs** in the launcher. If you download a pack below, leave it zipped and choose **Add a downloaded pack**.
-- **Play sooner** by skipping optional cutscene remixes. You can add them later or play while they’re being prepared.
 
-[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.15/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.15/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.15/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
+[Dark Synthwave](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_dark_synthwave.zip) by Karl Casey @ [White Bat Audio](https://whitebataudio.com/) · [Cinematic Sci-Fi](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_cinematic_sci_fi.zip) by [Scott Buckley](https://www.scottbuckley.com.au/library/) · [Noir Jazz](https://github.com/goodtripgoodtip/ROMNeonLoop/releases/download/v0.6.16/neonloop_noir_jazz.zip) by Kevin MacLeod of [Incompetech](https://www.incompetech.com/music/royalty-free/music.html)
 
 <details>
 <summary>Find your Steam game or uninstall NeonLoop</summary>
@@ -63,9 +62,8 @@ To remove the mod, open **Setup options** in the launcher and choose **Remove Ne
 
 </details>
 
-An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip) · [GoodTripReviews on Steam](https://store.steampowered.com/curator/46773323-goodtripreviews/) · [YouTube](https://www.youtube.com/@GoodTripGoodTip) · [TikTok](https://www.tiktok.com/@goodtripgoodtip)
-
-[Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md) · [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) ([MIT License](GitSource/InstallerShared/LICENSE))
-
+An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry, with [OpenAI Codex](https://github.com/openai/codex) as an AI co-developer. [OpenAI](https://github.com/openai) · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
 
 [Buy me a coffee on Patreon for $5](https://www.patreon.com/17222283/join).
+
+[Music credits](GitSource/Effects/Vendor/Notices/Soundtracks.md) · [Third-party credits](GitSource/Effects/Vendor/Notices/Components.md) · [Developer guide](GitSource/BUILD.md) · [Game Setup Kit](https://github.com/goodtripgoodtip/GameSetupKit) ([MIT License](GitSource/InstallerShared/LICENSE))

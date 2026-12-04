@@ -61,7 +61,7 @@ See the chapter, location, and when available, the date of the save that **Conti
 | **Cinematic Sci-Fi** | Atmospheric, cinematic music by Scott Buckley. |
 | **Noir Jazz** | After-hours jazz by Kevin MacLeod of Incompetech. |
 
-All three packs are optional. Pick one in setup or add another later. The music follows the scene, and its pitch and effects can shift as it plays. You can apply the chosen score to cutscenes too. In **F10 → Music**, switch packs, toggle pitch and effects separately, or select **Original soundtrack**.
+All three packs are optional. Pick one in setup or add another later. The music follows the scene, and its pitch and effects can shift as it plays. In **F10 → Music**, switch packs, toggle pitch and effects separately, or select **Original soundtrack**.
 
 ![The Music menu with all three optional packs and the original soundtrack.](Screenshots/Showcase-Music.png)
 
