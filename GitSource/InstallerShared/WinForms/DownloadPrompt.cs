@@ -61,7 +61,7 @@ internal sealed class DownloadPrompt : UserControl
         var auto = MakeButton(question.IsRetry ? "Retry download" : "Download");
         var choose = MakeButton("Choose file…");
         var folder = MakeButton("Choose folder…");
-        var skip = MakeButton("Skip cutscene setup");
+        var skip = MakeButton("Skip download");
         var stop = MakeButton("Stop setup");
         foreach (Button secondary in new[] { auto, choose, folder, skip, stop, openLink })
             InstallerTheme.Secondary(secondary);
