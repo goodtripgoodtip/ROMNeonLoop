@@ -169,8 +169,6 @@ internal sealed class InstallReviewDialog : Form
             InstallDownloadPolicy.LocalOnly => "Use local files only. Setup verifies cache entries, supplied files, and files you select.",
             _ => "Setup asks before each network transfer or retry. You can supply the matching file manually."
         });
-        if (!string.IsNullOrWhiteSpace(review.NetworkDisclosure))
-            text.AppendLine(review.NetworkDisclosure);
         if (review.Assets.Count > 0)
         {
             text.AppendLine();

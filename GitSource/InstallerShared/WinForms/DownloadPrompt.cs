@@ -87,7 +87,7 @@ internal sealed class DownloadPrompt : UserControl
     }
 
     private string GetInstructions() => !question.CanDownload ? "Choose a local copy." :
-        question.IsRetry ? "If your firewall asks, approve the connection, then choose Retry download. You can also open the download link or use a local copy." :
+        question.IsRetry ? "Check your connection, then choose Retry download. You can also open the download link or use a local copy." :
         $"Setup can make up to {question.MaxAttempts} attempts. You can also choose a local copy.";
 
     private string? OpenLink()
