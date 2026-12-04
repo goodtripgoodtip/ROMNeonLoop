@@ -55,11 +55,6 @@ internal static class PatchScore
             il.InsertBefore(original, il.Create(OpCodes.Ret));
             il.InsertBefore(original, proceed);
 
-            var video = game.GetType("Midboss.ROM.VideoPlayerWrapper").Methods.Single(m => m.Name == "PlayVideo");
-            var assign = video.Body.Instructions.Single(instr => instr.Operand is MethodReference &&
-                ((MethodReference)instr.Operand).FullName == "System.Void UnityEngine.Video.VideoPlayer::set_url(System.String)");
-            var resolveVideo = Import(game, helper, "ReplacementScore", "ResolveVideo");
-            video.Body.GetILProcessor().InsertBefore(assign, Instruction.Create(OpCodes.Call, resolveVideo));
 
             var play = Import(game, helper, "ReplacementScore", "PlaySource");
             ReplacePlay(audio.Methods.Single(m => m.Name == "playClipOnChannel"), play);

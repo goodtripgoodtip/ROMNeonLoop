@@ -10,7 +10,6 @@ public static class ReplacementScore
     private static readonly Dictionary<string, AudioClip> Clips =
         new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
     private static readonly string PackDirectory = Environment.GetEnvironmentVariable("ROM_REPLACEMENT_SCORE");
-    private static readonly string CutsceneDirectory = Environment.GetEnvironmentVariable("ROM_CUTSCENES");
     private static readonly Lazy<Dictionary<string, int>> ClipFrames = new Lazy<Dictionary<string, int>>(ReadFrames);
     private static readonly Lazy<Dictionary<string, CueDynamics>> Dynamics =
         new Lazy<Dictionary<string, CueDynamics>>(() => CueDynamics.Read(Path.Combine(PackDirectory, "CueDynamics.tsv")));
@@ -62,34 +61,6 @@ public static class ReplacementScore
 
         Clips[key] = clip;
         return clip;
-    }
-
-    public static string ResolveVideo(string original)
-    {
-        if (string.IsNullOrEmpty(PackDirectory) || string.IsNullOrEmpty(CutsceneDirectory) || string.IsNullOrEmpty(original))
-            return original;
-        ScoreControls.Refresh(true);
-        string key = ScoreControls.Library;
-        if (key.Length == 0)
-            return original;
-        string name = Path.GetFileName(original);
-        string library = Path.Combine(CutsceneDirectory, key);
-        if (!File.Exists(Path.Combine(library, ".ready")))
-            return original;
-        string replacement = Path.Combine(library, "Videos", name);
-        string variant = ScoreDirector.VideoVariant(name, ScoreControls.Flags);
-        if (variant.Length != 0)
-        {
-            string dynamicMix = Path.Combine(library, "DynamicVideos", variant, name);
-            if (File.Exists(dynamicMix))
-                replacement = dynamicMix;
-        }
-        if (File.Exists(replacement))
-        {
-            Debug.Log("[ROM Score] Video mix " + replacement);
-            return replacement;
-        }
-        return original;
     }
 
     public static void PlaySource(AudioSource source)

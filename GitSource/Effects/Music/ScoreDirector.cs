@@ -14,7 +14,6 @@ internal static class ScoreDirector
     private static readonly Dictionary<AudioClip, PcmScoreVoice> Voices = new Dictionary<AudioClip, PcmScoreVoice>();
     private static readonly List<Playing> Active = new List<Playing>();
     private static readonly Dictionary<string, int> LastTake = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, bool> VideoHigh = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
     private static readonly float[] Takes = { -1f, -.62f, .62f, 1f };
     private static readonly System.Random Random = new System.Random();
     private static Playing current;
@@ -109,19 +108,6 @@ internal static class ScoreDirector
             pendingSeconds = seconds;
             pendingUntil = Stopwatch.GetTimestamp() + 4 * Stopwatch.Frequency;
         }
-    }
-
-    internal static string VideoVariant(string name, int flags)
-    {
-        if ((flags & ScoreControls.Pitch) == 0)
-            return (flags & ScoreControls.Effects) != 0 ? "effects" : "";
-        bool high;
-        if (VideoHigh.TryGetValue(name, out high))
-            high = !high;
-        else
-            high = Random.Next(2) != 0;
-        VideoHigh[name] = high;
-        return ((flags & ScoreControls.Effects) != 0 ? "both-" : "pitch-") + (high ? "high" : "low");
     }
 
     private static float NextTake(PcmScoreVoice voice)
