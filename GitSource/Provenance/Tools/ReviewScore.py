@@ -5,7 +5,7 @@ from pathlib import Path
 
 import UnityPy
 
-TAGS = re.compile(r"<(?P<name>playMusic|stopMusic|playVideo|loadVideo)\b(?P<args>[^<>]*)>", re.I)
+TAGS = re.compile(r"<(?P<name>playMusic|stopMusic)\b(?P<args>[^<>]*)>", re.I)
 NAME = re.compile(r"\bname\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))", re.I)
 STORY_ANCHOR = re.compile(r"<(?:playVO|playAnim|loadDialog|loadScene|go|call|stopMusic)\b[^<>]*>", re.I)
 
@@ -55,7 +55,7 @@ def review_stock(data, out):
             [("resource", "line", "chapter", "action", "cue", "arguments", "preceding_anchor",
               "following_anchor")] + sorted(rows)
         )
-    print(f"Reviewed {len(resources)} text assets; {len(rows)} explicit music/video markers "
+    print(f"Reviewed {len(resources)} text assets; {len(rows)} explicit music markers "
           f"in {sum(bool(marks) for marks in resources.values())} assets.", flush=True)
 
 if __name__ == "__main__":
