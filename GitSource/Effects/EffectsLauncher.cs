@@ -19,11 +19,6 @@ internal static class EffectsLauncher
     {
         try
         {
-            if (args.Length == 3 && args[0] == NetworkPrivacy.RemoveArgument)
-            {
-                NetworkPrivacy.RemoveRules(args[1], args[2]);
-                return 0;
-            }
             if (args.Length == 4 && args[0] == ManagedInstall.RemoveArgument)
             {
                 bool removeData = args[3] == "remove-data";
@@ -86,19 +81,6 @@ internal static class EffectsLauncher
             ShowStartupError(error);
             return 1;
         }
-        if (args.Length is 3 or 4 && args[0] == NetworkPrivacy.ApplyArgument)
-        {
-            try
-            {
-                string target = args.Length == 4 ? ManagedInstall.CheckFirewallTarget(args[3]) : Effects;
-                if (args.Length == 3 && ManagedInstall.IsManaged(ManagedInstall.Folder))
-                    return 1;
-                NetworkPrivacy.Apply(target, args[2], args[1]);
-                return 0;
-            }
-            catch { return 1; }
-        }
-        bool privacyOnly = args.Length == 1 && args[0] == NetworkPrivacy.SettingsArgument;
         bool uninstallOnly = args.Length == 1 && args[0] == ManagedInstall.UninstallArgument;
         try
         {
@@ -120,7 +102,7 @@ internal static class EffectsLauncher
                 if (!uninstallOnly)
                     Effects = ManagedInstall.PrepareEffects(ManagedInstall.Folder);
                 using var wizard = new InstallWizard(Effects, args.FirstOrDefault() == SetupPackage.FirstRunArgument,
-                    args.Contains("--desktop-shortcut"), args.Contains("--start-menu-shortcut"), privacyOnly: privacyOnly, uninstallOnly: uninstallOnly);
+                    args.Contains("--desktop-shortcut"), args.Contains("--start-menu-shortcut"), uninstallOnly: uninstallOnly);
                 RunWizard(wizard);
             }
             finally
@@ -199,7 +181,7 @@ internal static class EffectsLauncher
     internal static RunningGame StartGame(InstallSession session, InstallProgress progress, CancellationToken token)
     {
         if (!session.CanPlay)
-            throw new InvalidOperationException("Finish the private game and network setup first.");
+            throw new InvalidOperationException("Finish preparing the private game first.");
         CheckNoGame();
         token.ThrowIfCancellationRequested();
         GameplayInstallSettings.Ensure(session.Effects);

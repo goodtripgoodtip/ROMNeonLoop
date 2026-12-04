@@ -15,7 +15,6 @@ internal sealed class InstallSession
     internal SteamGame Steam { get; private set; }
     internal MusicPack Pack { get; private set; }
     internal string GameFolder { get; private set; }
-    internal string Network { get; set; }
     internal bool Easy { get; set; }
     internal bool LocalOnly { get; set; }
     internal LocalInstallerFiles LocalFiles { get; } = new LocalInstallerFiles();
@@ -54,7 +53,6 @@ internal sealed class InstallSession
             MusicAssets.Any(asset => !MusicPack.Libraries.Contains(asset.key) || asset.expandedBytes <= 0 ||
                 !InstallAssets.IsMusicDownload(asset)))
             throw new InvalidDataException("The soundtrack release manifest does not match the supported libraries.");
-        Network = NetworkPrivacy.ReadChoice(effects) ?? "allow";
         Request = EasyInstallRequest.Read(effects);
         progress("Reading file sizes within the Steam game folder and checking free space on the destination drive.", 0, 0);
         gameFiles = InstallFiles.Tree(Steam.Installed, token).ToList();
@@ -62,7 +60,7 @@ internal sealed class InstallSession
         if (gameBytes == 0 || !gameFiles.Any(file => string.Equals(file.FullName, Path.Combine(Steam.Installed, "ROM.exe"),
             StringComparison.OrdinalIgnoreCase)))
             throw new IOException("The Steam game folder could not be read as a normal installation directory.");
-        Ready = preview == null && CurrentCopy && NetworkPrivacy.ReadChoice(effects) != null &&
+        Ready = preview == null && CurrentCopy &&
             File.Exists(Path.Combine(GameFolder, "dxgi.dll")) &&
             Pack.IsStaged(GameFolder);
     }
@@ -95,15 +93,6 @@ internal sealed class InstallSession
         game.Add("Download cache", Path.Combine(destinationEffects, "bin", "SetupDownloads"));
         if (!Path.GetDirectoryName(Effects)!.Equals(Path.GetDirectoryName(destinationEffects), StringComparison.OrdinalIgnoreCase))
             game.Add("Existing data", "Bring existing NeonLoop data into the selected install folder from " + Path.GetDirectoryName(Effects));
-        var privacy = new ReviewSection("Game network privacy");
-        if (Easy)
-            privacy.Add("Firewall", "Skip the firewall check and keep any existing firewall rules.");
-        else
-        {
-            privacy.Add("Firewall", Network == "block" ? NetworkPrivacy.BlockSummary :
-                "Keep normal network access. Remove NeonLoop's private-copy firewall rules if present, with administrator approval if needed.");
-            privacy.Add("Saved choice", Path.Combine(destinationEffects, "NetworkChoice.txt"));
-        }
         var music = new ReviewSection("Selected soundtracks");
         foreach (var asset in MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true))
             music.Add(asset.label, Pack.HasLibrary(asset.key) ? "Already installed" : InstallFiles.Size(asset.bytes));
@@ -115,7 +104,7 @@ internal sealed class InstallSession
             "Setup asks for missing downloads in Custom mode.");
         finish.Add("Setup log", Path.Combine(destinationEffects, "Install.log"));
         finish.Add("Play Now", "At the end, choose Play Now to start Steam if needed and open the private game, or close the installer.");
-        return [game, privacy, music, finish];
+        return [game, music, finish];
     }
 
     internal InstallAsset[] ReviewedAssets() => MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true &&
@@ -132,7 +121,7 @@ internal sealed class InstallSession
 
     internal void Run(Action<string, string, int, int> step, InstallProgress progress,
         Func<GameInstaller.DownloadQuestion, CancellationToken, GameInstaller.DownloadDecision> ask,
-        CancellationToken token, bool preserveNetwork = false)
+        CancellationToken token)
     {
         results.Clear();
         EffectsLauncher.CheckNoGame();
@@ -147,22 +136,9 @@ internal sealed class InstallSession
         var assets = new SetupAssets(Package, Effects, LocalOnly || offline, !Easy, approved, question => ask(question, token), progress);
         InstallFiles.WriteText(Path.Combine(Effects, "GameSource.txt"), Steam.Installed);
         var stages = new List<KeyValuePair<string, Action>>();
-        stages.Add(new KeyValuePair<string, Action>("Getting the game ready…", () => PrepareCopy(progress, token)));
-        stages.Add(new KeyValuePair<string, Action>("Finishing setup…", () =>
+        stages.Add(new KeyValuePair<string, Action>("Getting the game ready…", () =>
         {
-            if (Easy || preserveNetwork)
-            {
-                if (NetworkPrivacy.ReadChoice(Effects) == null)
-                    InstallFiles.WriteText(Path.Combine(Effects, "NetworkChoice.txt"), "allow");
-                ResultsLine("Network: firewall check skipped.", progress);
-            }
-            else
-            {
-                progress("Applying your private-copy network choice. Windows may ask for administrator approval.", 0, 0);
-                NetworkPrivacy.Ensure(Effects, Steam.BuildId, Network);
-                InstallFiles.WriteText(Path.Combine(Effects, "NetworkChoice.txt"), Network);
-                ResultsLine(Network == "block" ? "Network: private-copy outbound block applied." : "Network: normal access selected.", progress);
-            }
+            PrepareCopy(progress, token);
             Ready = true;
         }));
         foreach (InstallAsset soundtrack in MusicAssets.Where(asset => Request?.Libraries.Contains(asset.key) == true &&
@@ -209,8 +185,6 @@ internal sealed class InstallSession
 
     internal void UpgradeBase(InstallProgress progress, CancellationToken token)
     {
-        if (NetworkPrivacy.ReadChoice(Effects) == null)
-            InstallFiles.WriteText(Path.Combine(Effects, "NetworkChoice.txt"), "allow");
         if (CurrentCopy)
             RefreshPrivateCopy(progress, token);
         else

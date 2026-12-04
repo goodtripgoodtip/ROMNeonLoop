@@ -160,7 +160,7 @@ internal static class ManagedInstall
             return CentralRuntime(folder);
         string previous = LegacyRuntimeFolder(folder);
         Files.CheckNoLinks(previous);
-        return IsProtectedLocation(folder) || NetworkPrivacy.ReadChoice(Path.Combine(previous, "Effects")) == "block"
+        return IsProtectedLocation(folder) || OwnsRuntime(previous, folder)
             ? previous : CentralRuntime(folder);
     }
 
@@ -253,20 +253,6 @@ internal static class ManagedInstall
     private static string RuntimeId(string folder) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToUpperInvariant())))[..24];
 
-    internal static string CheckFirewallTarget(string path, string folder = null)
-    {
-        folder = Validate(folder ?? Folder);
-        if (!IsManaged(folder) || !Path.IsPathFullyQualified(path))
-            throw new IOException("The private game location is invalid.");
-        path = Path.GetFullPath(path);
-        string tail = Path.Combine(RuntimeTail(folder), "Effects");
-        if (!SamePath(path, Path.Combine(CentralRuntime(folder), "Effects")) &&
-            !path.EndsWith(Path.DirectorySeparatorChar + tail, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("The private game location is invalid.");
-        Files.CheckNoLinks(path);
-        return path;
-    }
-
     internal static string PrepareEffects(string folder, bool refresh = false, string runtimeOverride = null)
     {
         string source = Path.Combine(folder, "Effects");
@@ -307,7 +293,7 @@ internal static class ManagedInstall
             .Where(name => name is not ("Profiles.json" or "ReShade.ini" or "MusicLibrary.txt") ||
                 !File.Exists(Files.Under(target, name)))
             .Select(name => Files.Under(target, name))
-            .Append(Path.Combine(runtime, "payload-version")).Append(Path.Combine(target, "NetworkChoice.txt"));
+            .Append(Path.Combine(runtime, "payload-version"));
         WithUpgradeRollback(runtime, changed, token,
             () => prepareGame(PrepareEffects(folder, refresh: true, runtimeOverride: runtime)));
     }
@@ -563,9 +549,6 @@ internal static class ManagedInstall
                 throw new IOException("Windows couldn’t identify this NeonLoop installation.");
             _ = ReadOwnedFiles(folder);
             string[] data = DataFolders(folder).ToArray();
-            if (removeData)
-                foreach (string runtime in data)
-                    NetworkPrivacy.RemoveInstalledRules(folder, runtime);
             SaveShortcuts(folder, false, false);
             if (removeData)
             {

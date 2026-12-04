@@ -87,7 +87,7 @@ internal sealed class InstallWizard : Form
     internal bool OutcomeOk { get; private set; }
 
     internal InstallWizard(string effects, bool firstRun = false, bool desktopShortcut = false, bool startMenuShortcut = false,
-        ZipArchive package = null, bool privacyOnly = false, bool uninstallOnly = false,
+        ZipArchive package = null, bool uninstallOnly = false,
         Action removalWork = null, string startupProblem = null)
     {
         this.effects = effects;
@@ -96,7 +96,7 @@ internal sealed class InstallWizard : Form
         this.startMenuShortcut = startMenuShortcut;
         managed = ManagedInstall.IsManaged(installFolder);
         shortcutsPending = firstRun && managed;
-        Text = $"NeonLoop Setup · {SetupPackage.ModSubtitle} · {typeof(InstallWizard).Assembly.GetName().Version!.ToString(3)}";
+        Text = $"NeonLoop Setup · {SetupPackage.ModSubtitle} · {SetupPackage.DisplayVersion}";
         Icon = EffectsLauncher.InstallerIcon ?? Icon;
         Font = new Font("Segoe UI", 14);
         AutoScaleDimensions = new SizeF(96, 96);
@@ -232,9 +232,7 @@ internal sealed class InstallWizard : Form
             if (locationPage != null || uninstallOnly || startupProblem != null)
                 return;
             await DiscoverAsync(SteamGame.SelectedFolder(effects));
-            if (!IsDisposed && privacyOnly && session?.Ready == true)
-                PrivacyOptions(applyNow: true);
-            else if (!IsDisposed && firstRun && session?.Ready == false)
+            if (!IsDisposed && firstRun && session?.Ready == false)
                 await ReviewAsync();
         };
         Disposed += (_, _) =>
@@ -403,7 +401,6 @@ internal sealed class InstallWizard : Form
         var installed = await Task.Run(() => new InstallSession(effects, reviewed.Steam.Installed, Report, token), token);
         installed.Package = reviewed.Package;
         installed.Request = reviewed.Request;
-        installed.Network = reviewed.Network;
         installed.Easy = reviewed.Easy;
         installed.LocalOnly = reviewed.LocalOnly;
         installed.ApprovedDownloads = reviewed.ApprovedDownloads;
@@ -438,7 +435,6 @@ internal sealed class InstallWizard : Form
         pendingPayload = false;
         installed.Package = setupArchive;
         installed.Request = reviewed.Request;
-        installed.Network = reviewed.Network;
         installed.Easy = reviewed.Easy;
         installed.LocalOnly = reviewed.LocalOnly;
         installed.ApprovedDownloads = reviewed.ApprovedDownloads;
@@ -592,12 +588,11 @@ internal sealed class InstallWizard : Form
             {
                 var results = TextGroup(content, "Installation results");
                 foreach (string line in session.Results.Split(Environment.NewLine))
-                    if (!line.StartsWith("Network:", StringComparison.Ordinal))
-                    {
-                        const string soundtrack = "Available soundtrack: ";
-                        InstallerText.Row(results, line.StartsWith(soundtrack, StringComparison.Ordinal) ? "Soundtrack" : "Setup",
-                            line.StartsWith(soundtrack, StringComparison.Ordinal) ? line[soundtrack.Length..] : line);
-                    }
+                {
+                    const string soundtrack = "Available soundtrack: ";
+                    InstallerText.Row(results, line.StartsWith(soundtrack, StringComparison.Ordinal) ? "Soundtrack" : "Setup",
+                        line.StartsWith(soundtrack, StringComparison.Ordinal) ? line[soundtrack.Length..] : line);
+                }
             }
             ShowLocation();
             if (GameRunning)
@@ -810,7 +805,7 @@ internal sealed class InstallWizard : Form
         stages.Visible = false;
         var steps = new (string Title, string Details)[]
         {
-            ("Shortcuts and firewall rules", "Remove NeonLoop’s shortcuts and any firewall rules it added for its private game copy."),
+            ("Shortcuts", "Remove NeonLoop’s shortcuts."),
             ("Downloads and settings", "Remove the private game copy, cached downloads, and NeonLoop settings. Your Steam game and saves stay."),
             ("Installed files", "Remove the files installed by NeonLoop and its Windows Apps entry. Other files in the install folder stay.")
         };
@@ -893,7 +888,6 @@ internal sealed class InstallWizard : Form
             Add(setup, desktop);
             Add(setup, programs);
         }
-        Add(setup, Link("Game network privacy", () => PrivacyOptions()));
         if (!pendingPayload)
             Add(setup, Link("Find Steam game again…", async () =>
             {
@@ -912,46 +906,6 @@ internal sealed class InstallWizard : Form
                 customPacks = cueNames.Where((_, index) => packs[index].Checked).ToArray();
         };
         return panel;
-    }
-
-    private void PrivacyOptions(bool applyNow = false)
-    {
-        saveCustom();
-        Page("Game network privacy", "Choose how the NeonLoop game copy can connect.", stage: SetupStage.Review);
-        var activity = TextGroup(content, "Base game network activity");
-        Add(activity, ReadOnlyPanel(NetworkPrivacy.Details, "Base game network activity", compact: true));
-        var choices = TextGroup(content, "Network choices");
-        var allow = new InstallerRadioButton { Text = "Allow the game’s normal network access", Checked = session.Network != "block" };
-        var block = new InstallerRadioButton { Text = "Block outgoing traffic from the NeonLoop copy", Checked = session.Network == "block" };
-        Add(choices, allow);
-        Add(choices, block);
-        InstallerText.Row(choices, "If you choose Block", NetworkPrivacy.BlockSummary);
-        AddButton("Back", () => Home(showSetup: !applyNow));
-        Primary("Save choice", async () =>
-        {
-            session.Network = block.Checked ? "block" : "allow";
-            if (applyNow)
-            {
-                try
-                {
-                    _ = StartOperation();
-                    await Task.Run(() =>
-                    {
-                        EffectsLauncher.CheckNoGame();
-                        NetworkPrivacy.Ensure(effects, session.Steam.BuildId, session.Network);
-                        InstallFiles.WriteText(Path.Combine(effects, "NetworkChoice.txt"), session.Network);
-                    });
-                }
-                catch (Exception error)
-                {
-                    Finish(error);
-                    return;
-                }
-                finally { EndOperation(); }
-            }
-            if (!IsDisposed)
-                Home(showSetup: !applyNow);
-        });
     }
 
     private void MusicOptions(string status = null)
@@ -1055,7 +1009,6 @@ internal sealed class InstallWizard : Form
             session.Package = setupArchive ?? resumeArchive;
             if (previous != null)
             {
-                session.Network = previous.Network;
             }
             WriteActivity("Supported source: " + session.Steam.Installed);
         }
@@ -1115,11 +1068,11 @@ internal sealed class InstallWizard : Form
         string summary = "Setup prepares NeonLoop and any selected soundtracks.";
         session.ApprovedDownloads = session.DownloadsNeeded(session.ReviewedAssets());
         long bytes = session.ApprovedDownloads.Where(asset => asset.key != null).Sum(asset => asset.bytes);
-        string network = session.IsOfflinePackage || localOnly || session.Request?.Offline == true
+        string downloadSummary = session.IsOfflinePackage || localOnly || session.Request?.Offline == true
             ? "Setup uses the files in the installer and any verified local files."
             : bytes == 0 ? "No downloads are expected." :
                 InstallFiles.Size(bytes) + " of soundtrack downloads.";
-        ShowInstallReview(summary, network, review);
+        ShowInstallReview(summary, downloadSummary, review);
         return Task.CompletedTask;
     }
 
@@ -1331,7 +1284,7 @@ internal sealed class InstallWizard : Form
         return dialog.ShowDialog(this) == DialogResult.OK;
     }
 
-    private void ShowInstallReview(string summary, string network, List<InstallSession.ReviewSection> review)
+    private void ShowInstallReview(string summary, string downloadSummary, List<InstallSession.ReviewSection> review)
     {
         bool agreed = false;
         bool showDetails = false;
@@ -1346,11 +1299,8 @@ internal sealed class InstallWizard : Form
                 InstallerText.Row(files, "Shortcuts", desktopShortcut && startMenuShortcut ? "Desktop and Start menu" :
                     desktopShortcut ? "Desktop" : startMenuShortcut ? "Start menu" : "No new shortcuts");
             }
-            if (!string.IsNullOrEmpty(network))
-                InstallerText.Row(files, "Downloads", network);
-            if (!session.Easy && !resumeSavedSetup)
-                InstallerText.Row(files, "Network privacy", session.Network == "block" ? NetworkPrivacy.BlockSummary :
-                    "Normal network access. Setup removes any NeonLoop block rules for this game copy.");
+            if (!string.IsNullOrEmpty(downloadSummary))
+                InstallerText.Row(files, "Downloads", downloadSummary);
             TableLayoutPanel detailsGroup = InstallerText.Group("Setup details");
             detailsGroup.Visible = showDetails;
             if (pendingPayload)
@@ -1358,10 +1308,8 @@ internal sealed class InstallWizard : Form
                 string runtime = ManagedInstall.PreviewRuntime(installFolder);
                 InstallerText.Row(detailsGroup, "Private game and setup files", runtime);
                 if (!GameInstaller.InstallFiles.IsInside(runtime, installFolder))
-                    InstallerText.Row(detailsGroup, "Existing data", "Setup keeps the existing private game location so Windows permissions and any network rules still apply.");
+                    InstallerText.Row(detailsGroup, "Existing data", "Setup keeps the existing private game location.");
             }
-            if (session.Easy)
-                InstallerText.Row(detailsGroup, "Firewall", "Easy Install skips the firewall check.");
             Add(detailsGroup, Link("View full setup plan", () => ShowSetupPlan(review, RenderReview)));
             LinkLabel toggleDetails = null;
             toggleDetails = Link(showDetails ? "Hide setup details" : "Show setup details", () =>
@@ -1475,8 +1423,7 @@ internal sealed class InstallWizard : Form
                 try
                 {
                     RecordTerms();
-                    session.Run(Step, Report, AskAsset, token,
-                        preserveNetwork: resumeSavedSetup);
+                    session.Run(Step, Report, AskAsset, token);
                 }
                 finally { journal = null; }
             }, updateOnly ? CancellationToken.None : token);

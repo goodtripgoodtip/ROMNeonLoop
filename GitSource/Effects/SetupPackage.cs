@@ -8,6 +8,9 @@ internal sealed class SetupPackage : UserControl
 {
     internal const string FirstRunArgument = "--setup";
     internal const string ModSubtitle = "A 2064 Mod";
+    internal static string DisplayVersion => typeof(SetupPackage).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
     private const string PayloadManifest = "NeonLoop.payload.json";
     private readonly ZipArchive package;
     private readonly TextBox folder = new() { Dock = DockStyle.Fill };
