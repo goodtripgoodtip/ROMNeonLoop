@@ -62,7 +62,7 @@ To remove the mod, open **Setup options** in the launcher and choose **Remove Ne
 
 </details>
 
-An unofficial hobby mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), an ex game dev with 30 years in the industry. · [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
+An unofficial fan mod by [GoodTripGoodTip](https://github.com/goodtripgoodtip), a hobby modder. | [@GoodTripGoodTip on X](https://x.com/GoodTripGoodTip)
 
 [Buy me a coffee on Patreon for $5](https://www.patreon.com/17222283/join).
 
