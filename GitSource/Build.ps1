@@ -28,7 +28,7 @@ function Publish-Launcher {
     $project = Join-Path $PSScriptRoot 'NeonLoop.Launcher.csproj'
     $arguments = @('publish', $project, '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
         '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:NuGetAudit=false', '-o', $outputRoot)
-    if ($NuGetConfig) { $arguments += @('--configfile', [IO.Path]::GetFullPath($NuGetConfig)) }
+    if ($NuGetConfig) { $arguments += @('--configfile', (Resolve-Path -LiteralPath $NuGetConfig).Path) }
     if ($LauncherRuntimeVersion) { $arguments += "-p:RuntimeFrameworkVersion=$LauncherRuntimeVersion" }
     & dotnet @arguments
     if ($LASTEXITCODE) { throw 'The .NET 10 launcher could not be published.' }
