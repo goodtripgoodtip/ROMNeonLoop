@@ -88,7 +88,7 @@ internal sealed class InstallSession
         game.Add("Private game location", Path.Combine(destinationEffects, "bin", "Game", Steam.BuildId));
         game.Add("Game files", CurrentCopy ? "Reuse the private game copy and stage the current mod files." :
             "Stage " + InstallFiles.Size(gameBytes) + " from the installed game before activating the copy.");
-        game.Add("Mod files", "Copy the overlay, settings, shaders, textures and audio helper. Patch the private game assembly locally.");
+        game.Add("Mod files", "Copy the overlay, settings, shaders, textures and audio helper. Turn off Unity analytics startup and skip unused Steam multiplayer connections in the private copy.");
         game.Add("Free disk space", InstallFiles.Size(InstallFiles.Free(destinationEffects)));
         game.Add("Download cache", Path.Combine(destinationEffects, "bin", "SetupDownloads"));
         if (!Path.GetDirectoryName(Effects)!.Equals(Path.GetDirectoryName(destinationEffects), StringComparison.OrdinalIgnoreCase))
@@ -267,7 +267,7 @@ internal sealed class InstallSession
         StageFolder(Path.Combine(Effects, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
         StageFolder(Path.Combine(runtime, "Shaders"), Path.Combine(work, "ROMShaders"), progress, token);
         StageFolder(Path.Combine(runtime, "Textures"), Path.Combine(work, "ROMTextures"), progress, token);
-        progress("Preparing the audio helper and patching only the private managed assembly in " + work, 0, 0);
+        progress("Preparing the audio helper and applying the private game patches in " + work, 0, 0);
         Pack.Stage(Steam.Installed, work);
     }
     private static void StageFolder(string from, string to, InstallProgress progress, CancellationToken token)

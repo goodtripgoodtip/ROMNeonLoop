@@ -26,7 +26,8 @@ internal sealed class SteamGame
             FileHashes = new Dictionary<string, string>
             {
                 ["ROM_Data/Managed/Assembly-CSharp.dll"] = seal[1],
-                ["ROM_Data/globalgamemanagers"] = seal[2]
+                ["ROM_Data/globalgamemanagers"] = seal[2],
+                ["ROM_Data/" + SteamNetworkingStartup.FileName] = SteamNetworkingStartup.StockHash
             }
         };
         ResolvedGame game = SteamDiscovery.ResolveAsync(source, selectedFolder, token).GetAwaiter().GetResult();

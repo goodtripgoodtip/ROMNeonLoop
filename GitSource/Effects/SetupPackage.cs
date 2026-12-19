@@ -370,19 +370,32 @@ internal sealed class SetupPackage : UserControl
         string existing = ManagedInstall.ExistingFolder(folder.Text);
         uninstall.Visible = existing != null;
         string installed = existing == null ? null : ManagedInstall.ReadVersion(existing);
-        bool newer = IsUpgrade(installed, packageVersion);
-        bool older = IsUpgrade(packageVersion, installed);
+        int order = ComparePackage(existing, installed, packageVersion);
+        bool newer = order > 0;
+        bool older = order < 0;
         customize.Visible = newer;
         desktop.Visible = startMenu.Visible = !newer;
         install.Enabled = !older && !working;
         install.Text = existing == null ? "Continue" : newer ? "Upgrade in place" : "Reinstall";
         status.Text = existing == null ? "" :
+            newer && installed == packageVersion ? $"Update NeonLoop {installed} and keep your music and settings." :
             newer ? $"Upgrade NeonLoop {installed} to {packageVersion} and keep your current setup." :
             older ? $"NeonLoop {installed} is newer than this installer. Use that version or a newer installer." :
             $"NeonLoop {installed} is already installed here. Reinstall keeps your music and settings.";
     }
 
-    internal static bool IsUpgrade(string installed, string incoming)
+    internal static int ComparePackage(string folder, string installed, string incoming)
+    {
+        if (installed == null || incoming == null)
+            return 0;
+        if (installed != incoming)
+            return IsUpgrade(installed, incoming) ? 1 : IsUpgrade(incoming, installed) ? -1 : 0;
+
+        var launcher = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(folder, ManagedInstall.Launcher));
+        return typeof(SetupPackage).Assembly.GetName().Version.Revision.CompareTo(launcher.FilePrivatePart);
+    }
+
+    private static bool IsUpgrade(string installed, string incoming)
     {
         if (string.IsNullOrEmpty(installed) || string.IsNullOrEmpty(incoming))
             return false;
@@ -406,7 +419,7 @@ internal sealed class SetupPackage : UserControl
         {
             string destination = ManagedInstall.Validate(folder.Text.Trim());
             string previous = ManagedInstall.ReadVersion(destination);
-            if (IsUpgrade(packageVersion, previous))
+            if (ComparePackage(destination, previous, packageVersion) < 0)
                 throw new IOException("Use an installer at least as new as your installed version.");
             if (previous == null && ManagedInstall.IsProtectedLocation(destination))
                 throw new IOException("Choose a folder you can write to without administrator access. NeonLoop saves its game data and settings there.");
@@ -481,6 +494,8 @@ internal sealed class SetupPackage : UserControl
         {
             EffectsLauncher.CheckNoGame();
             ValidateExisting(destination, expectedVersion);
+            if (ComparePackage(destination, expectedVersion, PackageVersion(package)) < 0)
+                throw new IOException("A newer build is already installed here.");
             InstallFiles.EnsureSpace(destination, PayloadEntries(package).Sum(entry => entry.Length), "copy NeonLoop");
             Publish(package, destination, expectedVersion, progress, prepareUpgrade);
         }
@@ -602,7 +617,7 @@ internal sealed class SetupPackage : UserControl
     internal static InstallSession Upgrade(ZipArchive package, string folder, string previous, SteamGame game,
         InstallProgress progress, CancellationToken token)
     {
-        if (!IsUpgrade(previous, PackageVersion(package)))
+        if (ComparePackage(folder, previous, PackageVersion(package)) <= 0)
             throw new IOException("Choose an installer version newer than your current installation.");
         string runtime = ManagedInstall.RuntimeFolder(folder);
         GameInstaller.InstallFiles.RequireSeparate(runtime, game.Installed);

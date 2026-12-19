@@ -77,6 +77,7 @@ internal sealed class MusicPack
         string marker = Path.Combine(managed, ".score-patch");
         string signature = PatchSignature();
 
+        PrivateGameServices.Stage(stockGame, gameFolder);
         StageFile(helper, Path.Combine(managed, "ReplacementScore.dll"));
         StageFile(Path.Combine(Root, "RomScoreDSP.dll"), Path.Combine(gameFolder, "RomScoreDSP.dll"));
         if (File.Exists(target) && File.Exists(marker) && File.ReadAllText(marker) == signature)
@@ -103,7 +104,7 @@ internal sealed class MusicPack
     {
         string managed = Path.Combine(gameFolder, "ROM_Data", "Managed");
         string marker = Path.Combine(managed, ".score-patch");
-        return File.Exists(marker) && File.Exists(Path.Combine(gameFolder, "ROMEffects.addon64")) &&
+        return File.Exists(marker) && PrivateGameServices.IsStaged(gameFolder) && File.Exists(Path.Combine(gameFolder, "ROMEffects.addon64")) &&
             File.Exists(Path.Combine(gameFolder, "dxgi.dll")) && File.Exists(Path.Combine(managed, "Assembly-CSharp.dll")) &&
             File.Exists(Path.Combine(managed, "ReplacementScore.dll")) && File.ReadAllText(marker) == PatchSignature();
     }

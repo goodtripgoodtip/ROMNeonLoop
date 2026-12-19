@@ -288,7 +288,7 @@ internal sealed class InstallWizard : Form
     private async Task OpenPackagedInstallAsync(string destination, bool desktop, bool startMenu, SteamGame game, string installedVersion,
         bool customizeUpgrade)
     {
-        upgradingPackage = SetupPackage.IsUpgrade(installedVersion, SetupPackage.PackageVersion(setupArchive));
+        upgradingPackage = SetupPackage.ComparePackage(destination, installedVersion, SetupPackage.PackageVersion(setupArchive)) > 0;
         quickUpgrade = upgradingPackage && !customizeUpgrade;
         resumeSavedSetup = false;
         string target = Path.Combine(ManagedInstall.PreviewRuntime(destination), "Effects");
@@ -1092,31 +1092,49 @@ internal sealed class InstallWizard : Form
         Page("Ready to upgrade", "Update NeonLoop in this folder and keep your existing setup.", stage: SetupStage.Review);
         var plan = TextGroup(content, "In-place upgrade");
         InstallerText.Row(plan, "Install location", installFolder);
-        InstallerText.Row(plan, "Version", $"{expectedVersion} → {SetupPackage.PackageVersion(setupArchive)}");
+        string incoming = SetupPackage.PackageVersion(setupArchive);
+        InstallerText.Row(plan, "Version", incoming == expectedVersion ? $"{incoming} (updated build)" : $"{expectedVersion} to {incoming}");
         InstallerText.Row(plan, "What you keep", "Saves, settings, shortcuts and music packs.");
         if (session.InstalledLibraries.Length > 0)
             InstallerText.Row(plan, "Installed soundtracks", string.Join(", ", session.InstalledLibraries.Select(MusicPack.Name)));
         InstallerText.Row(plan, "Downloads", "The upgrade uses this installer. You can choose whether to resume unfinished setup afterward.");
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notice.Text)));
-        bool alreadyAgreed = File.Exists(Path.Combine(effects, "Agreements", hash + ".json"));
-        if (!alreadyAgreed)
-            consentBar.Controls.Add(Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, ReviewUpgrade)));
         AddButton("Back", () => SelectStage(SetupStage.Location));
-        var upgrade = AddButton("Upgrade", async () =>
+        ReviewAction("Upgrade", ReviewUpgrade);
+    }
+
+    private string NoticeHash => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notice.Text)));
+
+    private void ReviewAction(string action, Action back)
+    {
+        bool accepted = File.Exists(Path.Combine(effects, "Agreements", NoticeHash + ".json"));
+        if (!accepted)
+            action = "Agree and " + action.ToLowerInvariant();
+        string lead = accepted ? "Read the " : $"By choosing \"{action}\", you agree to the ";
+        var terms = Link(lead + notice.Title + ".", () => ShowReviewText(notice.Title, notice.Text, back));
+        terms.LinkArea = new LinkArea(lead.Length, notice.Title.Length);
+        terms.LinkBehavior = LinkBehavior.AlwaysUnderline;
+        consentBar.Controls.Add(terms);
+        consentBar.Visible = true;
+        FitTerms();
+        var submit = AddButton(action, async () =>
         {
             if (operation == null)
                 await InstallAsync();
         });
-        InstallerTheme.Primary(upgrade);
-        upgrade.Enabled = alreadyAgreed;
-        if (!alreadyAgreed)
+        InstallerTheme.Primary(submit);
+        if (accepted)
+            AcceptButton = submit;
+    }
+
+    private void FitTerms()
+    {
+        if (consentBar.Controls.Count == 1)
         {
-            var consent = new InstallerCheckBox { Text = "I agree to the terms" };
-            consent.CheckedChanged += (_, _) => upgrade.Enabled = consent.Checked;
-            consentBar.Controls.Add(consent);
-            consentBar.Visible = true;
+            var terms = consentBar.Controls[0];
+            terms.MaximumSize = new Size(Math.Max(1, ClientSize.Width - consentBar.Padding.Horizontal - terms.Margin.Horizontal), 0);
         }
     }
+
     private void EasySelection()
     {
         Page("Easy Install", "Choose which soundtracks to add to your game.", stage: SetupStage.Options);
@@ -1286,7 +1304,6 @@ internal sealed class InstallWizard : Form
 
     private void ShowInstallReview(string summary, string downloadSummary, List<InstallSession.ReviewSection> review)
     {
-        bool agreed = false;
         bool showDetails = false;
         void RenderReview()
         {
@@ -1320,10 +1337,6 @@ internal sealed class InstallWizard : Form
             });
             Add(content, toggleDetails);
             Add(content, detailsGroup);
-            var acceptTerms = new InstallerCheckBox { Text = "I agree to the terms", Checked = agreed };
-            consentBar.Controls.Add(Link("Read the terms", () => ShowReviewText(notice.Title, notice.Text, RenderReview)));
-            consentBar.Controls.Add(acceptTerms);
-            consentBar.Visible = true;
             AddButton("Back", () =>
             {
                 if (resumeSavedSetup)
@@ -1334,19 +1347,9 @@ internal sealed class InstallWizard : Form
                 else if (custom) Home(showSetup: true);
                 else EasySelection();
             });
-            var accept = AddButton(resumeSavedSetup ? "Resume setup" : "Install", async () =>
-            {
-                if (agreed && operation == null)
-                    await InstallAsync();
-            });
-            InstallerTheme.Primary(accept);
-            accept.Enabled = agreed;
-            AcceptButton = agreed ? accept : null;
-            acceptTerms.CheckedChanged += (_, _) =>
-            {
-                agreed = accept.Enabled = acceptTerms.Checked;
-                AcceptButton = agreed ? accept : null;
-            };
+            string action = resumeSavedSetup ? "Resume setup" : upgradingPackage ? "Upgrade" :
+                pendingPayload && expectedVersion != null ? "Reinstall" : "Install";
+            ReviewAction(action, RenderReview);
         }
         RenderReview();
     }
@@ -1462,8 +1465,10 @@ internal sealed class InstallWizard : Form
 
     private void RecordTerms()
     {
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(notice.Text)));
+        string hash = NoticeHash;
         string folder = Path.Combine(effects, "Agreements");
+        if (File.Exists(Path.Combine(folder, hash + ".json")))
+            return;
         Directory.CreateDirectory(folder);
         InstallFiles.WriteText(Path.Combine(folder, hash + ".json"), JsonSerializer.Serialize(new
         {
@@ -1834,6 +1839,7 @@ internal sealed class InstallWizard : Form
 
     private void FitLabels()
     {
+        FitTerms();
         layout.SuspendLayout();
         content.SuspendLayout();
         layout.MaximumSize = new Size(Math.Max(1, ClientSize.Width - SystemInformation.VerticalScrollBarWidth), 0);
