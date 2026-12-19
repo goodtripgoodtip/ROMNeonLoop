@@ -3,6 +3,7 @@
 /*
     Rubber Band Library
     An audio time-stretching and pitch-shifting library.
+    Modified by NeonLoop 2026-12-19 to reserve one frame for resampling.
     Copyright 2007-2024 Particular Programs Ltd.
 
     This program is free software; you can redistribute it and/or
@@ -350,7 +351,8 @@ R3LiveShifter::shift(const float *const *input, float *const *output)
 
     double outRatio = getOutRatio();
     int requiredInOutbuf = int(ceil(incount / outRatio));
-    generate(requiredInOutbuf);
+    const int tailReserve = outRatio > 1.0 ? 1 : 0;
+    generate(requiredInOutbuf + tailReserve);
     
     int got = readOut(output, incount);
 
