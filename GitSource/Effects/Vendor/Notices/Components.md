@@ -4,7 +4,7 @@
 
 | Component | Source and terms |
 | --- | --- |
-| ReShade 6.8.0 and its add-on headers | [ReShade v6.8.0](https://github.com/crosire/reshade/tree/v6.8.0), BSD-3-Clause |
+| ReShade 6.8.0 (automatic update check disabled) and its add-on headers | [ReShade v6.8.0](https://github.com/crosire/reshade/tree/v6.8.0), BSD-3-Clause |
 | Dear ImGui | [ReShade’s pinned ImGui revision](https://github.com/ocornut/imgui/tree/3912b3d9a9c1b3f17431aebafd86d2f40ee6e59c), MIT |
 | nlohmann/json 3.12.0 | [nlohmann/json](https://github.com/nlohmann/json/tree/v3.12.0), MIT |
 | Mono.Cecil 0.11.4, .NET Framework build | [Mono.Cecil](https://github.com/jbevain/cecil/tree/0.11.4), MIT |
