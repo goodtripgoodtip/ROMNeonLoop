@@ -139,10 +139,10 @@ public static class GameplaySaves
         var save = GameAccess.Call(display, "GetDisplayInfoForSlot", index);
         if (!GameAccess.Alive(save))
             return;
-        string location = GameAccess.Get<string>(save, "DescriptiveName");
+        string location = GameplayExplore.LocationLabel(GameAccess.Get<string>(save, "DescriptiveName"));
         if (string.IsNullOrWhiteSpace(location))
-            location = GameAccess.Get<string>(save, "Set");
-        string chapter = GameAccess.Get<string>(save, "Chapter");
+            location = GameplayExplore.LocationLabel(GameAccess.Get<string>(save, "Set"));
+        string chapter = GameplayExplore.LocationLabel(GameAccess.Get<string>(save, "Chapter"));
         DateTime date = GameAccess.Get<DateTime>(save, "Date");
         Preview = "Continue  ·  " + chapter + "  ·  " + location +
             (date == default(DateTime) ? "" : "  ·  " + date.ToString("g"));

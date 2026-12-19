@@ -248,6 +248,27 @@ public static class GameplayExplore
             inventoryId = GameAccess.Get<string>(entries[selection], "id") ?? inventoryId;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex LocalizedScript =
+        new System.Text.RegularExpressions.Regex(@"[\u2e80-\u312f\u31a0-\u31ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff65-\uff9f]");
+
+    internal static string LocationLabel(string value)
+    {
+        string label = GameplayHooks.Plain(value);
+        if (!LocalizedScript.IsMatch(label))
+            return label;
+        object language = GameAccess.Get<object>(GameAccess.Type("LanguageManager"), "Localization");
+        if (language != null && language.ToString() != "EN")
+            return label;
+        var parts = new List<string>();
+        foreach (string part in label.Split('/'))
+        {
+            string text = LocalizedScript.Replace(part, "").Trim(' ', '\u3000', '\u3001', '\u3002', '\u30fb');
+            if (text.Length > 0)
+                parts.Add(text);
+        }
+        return string.Join(" / ", parts.ToArray());
+    }
+
     private static void RefreshGoals()
     {
         Objective = null;
@@ -258,7 +279,7 @@ public static class GameplayExplore
         foreach (var marker in Resources.FindObjectsOfTypeAll(markerType))
         {
             var set = GameAccess.Get<GameObject>(marker, "set");
-            string label = GameplayHooks.Plain(GameAccess.Get<string>(marker, "displayName"));
+            string label = LocationLabel(GameAccess.Get<string>(marker, "displayName"));
             if (set == null || label.Length == 0 || names.Contains(label))
                 continue;
             if (StoryFlag("$" + set.name + "_goal") == true)
